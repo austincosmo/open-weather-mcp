@@ -1,0 +1,62 @@
+# EPW quickstart: from a place name to an EnergyPlus run
+
+`export_epw_weather` turns any location into an EPW weather file — the
+hourly format EnergyPlus, OpenStudio, DesignBuilder and IES-VE load —
+using ERA5 reanalysis from Open-Meteo. No weather station, no API key.
+
+## 1. Generate the file
+
+Through your MCP client, ask the agent:
+
+> Export an EPW file for San Jose, California for 2025 to
+> `~/weather/san-jose-2025.epw`.
+
+Or without an MCP client, from a clone of this repo:
+
+```bash
+PYTHONPATH=src python3 examples/export_epw.py "San Jose, California" 2025
+# Wrote san-jose-california-2025.epw (8760 hours)
+```
+
+A full year is 8760 hourly rows plus the 8 EPW header lines. You can
+also request a shorter `start_date`/`end_date` range (e.g. a design
+week) — the `DATA PERIODS` header then covers just that range.
+
+## 2. Load it in your simulator
+
+- **EnergyPlus (CLI):** `energyplus -w san-jose-2025.epw model.idf`
+  (add `-d out/` for the output directory). The run period in your IDF
+  must fall inside the EPW's data period.
+- **OpenStudio:** Site tab → Weather File → browse to the `.epw`. If
+  OpenStudio asks for a `.ddy` design-day file, this export does not
+  create one — keep your existing design days, or size from the
+  `get_simulation_weather` extremes for the same year.
+- **DesignBuilder / IES-VE:** import the `.epw` as a custom weather
+  file in the location/weather settings; both accept the standard
+  35-field EPW rows this tool writes.
+
+## 3. Actual year vs. TMY — read this before sizing equipment
+
+This is **actual-year** data: the weather that really happened in the
+year you picked, including its heat waves and cold snaps. That makes it
+the right choice for:
+
+- calibrating a model against a metered year,
+- checking how a design would have performed in a specific extreme year,
+- sites with no TMY station nearby.
+
+It is **not** a TMY (typical meteorological year) file. For code
+compliance or "typical" annual energy, use your jurisdiction's TMY/AMY
+rules — or generate several actual years here and report the spread,
+which is often more honest than a single typical year.
+
+## 4. What's inside (and what isn't)
+
+Populated from ERA5: dry-bulb, dew point, relative humidity, station
+pressure, global/direct-normal/diffuse solar, wind direction and speed,
+total sky cover, liquid precipitation depth. Horizontal infrared is
+estimated from dew point (Idso & Jackson sky emissivity). Fields
+Open-Meteo does not provide — illuminance, ceiling height, snow,
+aerosol optical depth — carry the standard EPW missing-value codes,
+which simulators accept. Hours are labelled 1–24 as the end of the
+interval, per the EPW spec.

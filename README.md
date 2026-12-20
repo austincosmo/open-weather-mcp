@@ -81,6 +81,14 @@ Then ask your agent things like:
 - "Compare January heating degree-days in Chicago vs. Seattle over the
   last five years."
 
+## Examples
+
+- [`examples/epw-quickstart.md`](examples/epw-quickstart.md) — generate an
+  EPW for any site and load it in EnergyPlus / OpenStudio / DesignBuilder,
+  including actual-year vs. TMY guidance.
+- [`examples/export_epw.py`](examples/export_epw.py) — the same export as a
+  plain script, no MCP client needed.
+
 ## Development
 
 ```bash
