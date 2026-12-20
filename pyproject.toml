@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-weather-mcp"
+version = "0.1.0"
+description = "Open-source weather data MCP server for AI agents, built for building energy simulation"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Digital Energy Studio" }]
+keywords = ["mcp", "model-context-protocol", "weather", "open-meteo", "energy-simulation", "energyplus"]
+dependencies = []
+
+[project.scripts]
+open-weather-mcp = "open_weather_mcp.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

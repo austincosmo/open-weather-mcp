@@ -1,0 +1,267 @@
+"""MCP tool definitions and handlers.
+
+Every tool accepts either a place name (``location``) or coordinates
+(``latitude`` + ``longitude``), so an AI agent can ask in plain language
+("weather in San Jose") or with exact site coordinates for simulation work.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from . import client
+from .epw import build_epw
+
+LOCATION_PROPS = {
+    "location": {"type": "string", "description": "Place name, e.g. 'San Jose, California' or 'Shanghai'. Geocoded automatically."},
+    "latitude": {"type": "number", "description": "Latitude in decimal degrees (use with longitude instead of location)."},
+    "longitude": {"type": "number", "description": "Longitude in decimal degrees."},
+}
+
+# Variables a building-energy model (EnergyPlus / OpenStudio) actually needs.
+SIMULATION_HOURLY = [
+    "temperature_2m", "relative_humidity_2m", "dew_point_2m",
+    "wind_speed_10m", "wind_direction_10m", "surface_pressure",
+    "shortwave_radiation", "direct_radiation", "diffuse_radiation",
+    "direct_normal_irradiance", "terrestrial_radiation",
+    "precipitation", "cloud_cover",
+]
+
+
+def _loc(args: dict[str, Any]) -> tuple[float, float, str | None]:
+    return client.resolve_location(args.get("location"), args.get("latitude"), args.get("longitude"))
+
+
+def _with_place(data: dict[str, Any], name: str | None) -> dict[str, Any]:
+    if name:
+        data = {"resolved_location": name, **data}
+    return data
+
+
+def geocode_location(args: dict[str, Any]) -> dict[str, Any]:
+    return client.geocode(args["name"], count=int(args.get("count", 5)), language=args.get("language", "en"))
+
+
+def get_current_weather(args: dict[str, Any]) -> dict[str, Any]:
+    lat, lon, name = _loc(args)
+    data = client.forecast(
+        lat, lon,
+        current="temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+        timezone="auto",
+    )
+    return _with_place({k: data.get(k) for k in ("latitude", "longitude", "timezone", "current_units", "current")}, name)
+
+
+def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
+    lat, lon, name = _loc(args)
+    days = max(1, min(16, int(args.get("days", 7))))
+    data = client.forecast(
+        lat, lon,
+        hourly="temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,shortwave_radiation",
+        daily="weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
+        forecast_days=days,
+        timezone="auto",
+    )
+    return _with_place({k: data.get(k) for k in ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")}, name)
+
+
+def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
+    lat, lon, name = _loc(args)
+    granularity = args.get("granularity", "daily")
+    if granularity == "hourly":
+        params = {"hourly": ",".join(SIMULATION_HOURLY)}
+    else:
+        params = {"daily": "temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum"}
+    data = client.archive(lat, lon, args["start_date"], args["end_date"], timezone="auto", **params)
+    keys = ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")
+    return _with_place({k: data.get(k) for k in keys if k in data}, name)
+
+
+def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
+    """Hourly weather in the variables an energy model consumes.
+
+    Source is the forecast API for recent/future dates, or the archive
+    (ERA5 reanalysis) when start_date/end_date are given.
+    """
+    lat, lon, name = _loc(args)
+    if args.get("start_date") and args.get("end_date"):
+        data = client.archive(lat, lon, args["start_date"], args["end_date"],
+                              hourly=",".join(SIMULATION_HOURLY), timezone="auto")
+        source = "Open-Meteo archive (ERA5 reanalysis)"
+    else:
+        days = max(1, min(16, int(args.get("days", 7))))
+        data = client.forecast(lat, lon, hourly=",".join(SIMULATION_HOURLY),
+                               forecast_days=days, past_days=int(args.get("past_days", 0)),
+                               timezone="auto")
+        source = "Open-Meteo forecast"
+    hourly = data.get("hourly") or {}
+    # Degree-days from hourly temperature: a quick sanity metric for HVAC sizing.
+    temps = [t for t in hourly.get("temperature_2m", []) if t is not None]
+    degree_days = None
+    if temps:
+        base_h = float(args.get("heating_base_c", 18.0))
+        base_c = float(args.get("cooling_base_c", 24.0))
+        degree_days = {
+            "heating_degree_days": round(sum(max(0.0, base_h - t) for t in temps) / 24, 2),
+            "cooling_degree_days": round(sum(max(0.0, t - base_c) for t in temps) / 24, 2),
+            "heating_base_c": base_h, "cooling_base_c": base_c,
+            "hours": len(temps),
+            "temperature_min_c": min(temps), "temperature_max_c": max(temps),
+            "temperature_mean_c": round(sum(temps) / len(temps), 2),
+        }
+    return _with_place({
+        "source": source,
+        "latitude": data.get("latitude"), "longitude": data.get("longitude"),
+        "timezone": data.get("timezone"), "elevation_m": data.get("elevation"),
+        "hourly_units": data.get("hourly_units"), "hourly": hourly,
+        "degree_days": degree_days,
+        "note": "Variables map to EnergyPlus weather inputs (dry-bulb, humidity, wind, solar, pressure). "
+                "For a full EPW file, pair this with a typical-year dataset.",
+    }, name)
+
+
+def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
+    """Generate an EPW file (EnergyPlus/OpenStudio/DesignBuilder weather).
+
+    Give a full `year` for an 8760-hour actual-year file from ERA5, or a
+    start_date/end_date range. With `output_path` the file is written where
+    the MCP server runs and only a summary is returned (a full year is
+    ~700 KB of text); without it, EPW text is returned inline.
+    """
+    lat, lon, name = _loc(args)
+    if args.get("year"):
+        year = int(args["year"])
+        start, end = f"{year}-01-01", f"{year}-12-31"
+    else:
+        start, end = args["start_date"], args["end_date"]
+    data = client.archive(lat, lon, start, end,
+                          hourly=",".join(SIMULATION_HOURLY), timezone="auto")
+    hourly = data.get("hourly") or {}
+    city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
+    epw = build_epw(
+        hourly, city=city, latitude=float(data.get("latitude", lat)),
+        longitude=float(data.get("longitude", lon)),
+        elevation_m=float(data.get("elevation") or 0),
+        timezone_offset=float(data.get("utc_offset_seconds") or 0) / 3600,
+        source="Open-Meteo archive (ERA5 reanalysis)",
+    )
+    rows = len(hourly.get("time") or [])
+    result: dict[str, Any] = {
+        "format": "EPW (EnergyPlus Weather)",
+        "resolved_location": name, "start_date": start, "end_date": end,
+        "hourly_rows": rows, "bytes": len(epw.encode("utf-8")),
+        "header": epw.splitlines()[:8],
+        "note": "Actual-year ERA5 data, not a TMY typical year. "
+                "Load directly in EnergyPlus/OpenStudio/DesignBuilder.",
+    }
+    if args.get("output_path"):
+        from pathlib import Path
+        path = Path(args["output_path"]).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(epw, encoding="utf-8")
+        result["output_path"] = str(path)
+    else:
+        result["epw_text"] = epw
+    return result
+
+
+def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
+    lat, lon, name = _loc(args)
+    models = args.get("models", "EC_Earth3P_HR")
+    data = client.climate(
+        lat, lon, args["start_date"], args["end_date"], models,
+        daily="temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_mean,shortwave_radiation_sum",
+        timezone="auto",
+    )
+    keys = ("latitude", "longitude", "timezone", "daily_units", "daily")
+    return _with_place({k: data.get(k) for k in keys if k in data}, name)
+
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "geocode_location",
+        "description": "Resolve a place name to coordinates (latitude/longitude, country, timezone, population).",
+        "inputSchema": {"type": "object", "properties": {
+            "name": {"type": "string", "description": "Place name to search for."},
+            "count": {"type": "integer", "description": "Max results (default 5)."},
+            "language": {"type": "string", "description": "Result language code, e.g. 'en' or 'zh' (default 'en')."},
+        }, "required": ["name"]},
+        "handler": geocode_location,
+    },
+    {
+        "name": "get_current_weather",
+        "description": "Current conditions: temperature, humidity, wind, pressure, precipitation, cloud cover.",
+        "inputSchema": {"type": "object", "properties": dict(LOCATION_PROPS)},
+        "handler": get_current_weather,
+    },
+    {
+        "name": "get_forecast",
+        "description": "Hourly + daily forecast for the next 1-16 days, including solar radiation.",
+        "inputSchema": {"type": "object", "properties": {
+            **LOCATION_PROPS,
+            "days": {"type": "integer", "description": "Forecast days, 1-16 (default 7)."},
+        }},
+        "handler": get_forecast,
+    },
+    {
+        "name": "get_historical_weather",
+        "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly.",
+        "inputSchema": {"type": "object", "properties": {
+            **LOCATION_PROPS,
+            "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
+            "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
+            "granularity": {"type": "string", "enum": ["daily", "hourly"], "description": "Default 'daily'."},
+        }, "required": ["start_date", "end_date"]},
+        "handler": get_historical_weather,
+    },
+    {
+        "name": "get_simulation_weather",
+        "description": "Hourly weather in building-energy-simulation variables (dry-bulb temperature, relative humidity, "
+                       "dew point, wind speed/direction, surface pressure, global/direct/diffuse solar radiation, "
+                       "precipitation, cloud cover) plus heating/cooling degree-days. Use for EnergyPlus/OpenStudio "
+                       "workflows, HVAC sizing, and load estimation. Give start_date/end_date for historical "
+                       "(ERA5) data, or days for a forecast.",
+        "inputSchema": {"type": "object", "properties": {
+            **LOCATION_PROPS,
+            "start_date": {"type": "string", "description": "Historical start YYYY-MM-DD (with end_date)."},
+            "end_date": {"type": "string", "description": "Historical end YYYY-MM-DD."},
+            "days": {"type": "integer", "description": "Forecast days 1-16 when no dates given (default 7)."},
+            "past_days": {"type": "integer", "description": "Include this many past days in forecast mode (0-92)."},
+            "heating_base_c": {"type": "number", "description": "Heating degree-day base °C (default 18)."},
+            "cooling_base_c": {"type": "number", "description": "Cooling degree-day base °C (default 24)."},
+        }},
+        "handler": get_simulation_weather,
+    },
+    {
+        "name": "export_epw_weather",
+        "description": "Generate an EPW weather file for building energy simulation software "
+                       "(EnergyPlus, OpenStudio, DesignBuilder, IES-VE). Give a full year for an "
+                       "8760-hour actual-year EPW from ERA5 reanalysis, or a date range. Set "
+                       "output_path to write the .epw file where the server runs (recommended for "
+                       "a full year); otherwise EPW text is returned inline.",
+        "inputSchema": {"type": "object", "properties": {
+            **LOCATION_PROPS,
+            "year": {"type": "integer", "description": "Full historical year, e.g. 2025 (8760 hours)."},
+            "start_date": {"type": "string", "description": "Range start YYYY-MM-DD (instead of year)."},
+            "end_date": {"type": "string", "description": "Range end YYYY-MM-DD."},
+            "output_path": {"type": "string", "description": "Write the EPW file to this path instead of returning text."},
+        }},
+        "handler": export_epw_weather,
+    },
+    {
+        "name": "get_climate_projection",
+        "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis.",
+        "inputSchema": {"type": "object", "properties": {
+            **LOCATION_PROPS,
+            "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
+            "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
+            "models": {"type": "string", "description": "Climate model, e.g. EC_Earth3P_HR (default), MPI_ESM1_2_XR, CMCC_CM2_VHR4."},
+        }, "required": ["start_date", "end_date"]},
+        "handler": get_climate_projection,
+    },
+]
+
+HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {t["name"]: t["handler"] for t in TOOLS}
+
+
+def public_tool_list() -> list[dict[str, Any]]:
+    return [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
