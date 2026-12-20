@@ -41,12 +41,21 @@ def geocode_location(args: dict[str, Any]) -> dict[str, Any]:
     return client.geocode(args["name"], count=int(args.get("count", 5)), language=args.get("language", "en"))
 
 
+def _unit_params(args: dict[str, Any]) -> dict[str, str]:
+    """Map units=imperial to Open-Meteo's unit parameters (default metric)."""
+    if args.get("units") == "imperial":
+        return {"temperature_unit": "fahrenheit", "wind_speed_unit": "mph",
+                "precipitation_unit": "inch"}
+    return {}
+
+
 def get_current_weather(args: dict[str, Any]) -> dict[str, Any]:
     lat, lon, name = _loc(args)
     data = client.forecast(
         lat, lon,
         current="temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
         timezone="auto",
+        **_unit_params(args),
     )
     return _with_place({k: data.get(k) for k in ("latitude", "longitude", "timezone", "current_units", "current")}, name)
 
@@ -60,6 +69,7 @@ def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
         daily="weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
         forecast_days=days,
         timezone="auto",
+        **_unit_params(args),
     )
     return _with_place({k: data.get(k) for k in ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")}, name)
 
@@ -190,7 +200,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_current_weather",
         "description": "Current conditions: temperature, humidity, wind, pressure, precipitation, cloud cover.",
-        "inputSchema": {"type": "object", "properties": dict(LOCATION_PROPS)},
+        "inputSchema": {"type": "object", "properties": {**LOCATION_PROPS, "units": {"type": "string", "enum": ["metric", "imperial"], "description": "Unit system (default metric; imperial = °F, mph, inch)."}}},
         "handler": get_current_weather,
     },
     {
@@ -199,6 +209,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "days": {"type": "integer", "description": "Forecast days, 1-16 (default 7)."},
+            "units": {"type": "string", "enum": ["metric", "imperial"], "description": "Unit system (default metric)."},
         }},
         "handler": get_forecast,
     },

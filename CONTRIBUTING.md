@@ -1,0 +1,29 @@
+# Contributing
+
+Thanks for helping improve open-weather-mcp.
+
+## Development
+
+No dependencies beyond Python 3.10+. Run the server directly:
+
+```bash
+PYTHONPATH=src python3 -m open_weather_mcp
+```
+
+Run tests with `python3 -m pytest tests/` (tests mock the network where
+possible; a live Open-Meteo call is fine for manual checks — it is free
+and needs no key).
+
+## Guidelines
+
+- Keep it zero-dependency: standard library only.
+- Every tool accepts a place name (`location`) or coordinates
+  (`latitude` + `longitude`).
+- Simulation-facing tools return SI units; human-facing tools may offer
+  `units: "imperial"`.
+- New tools need a test and a README table row.
+
+## Pull requests
+
+Small, focused PRs are easiest to review. Describe what changed and how
+you verified it (test output or a live tool call).
