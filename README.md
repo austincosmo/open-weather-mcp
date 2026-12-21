@@ -4,9 +4,7 @@ Open-source weather data MCP server for AI agents — current conditions,
 forecasts, historical climate data, and hourly weather in the variables a
 building energy model actually consumes.
 
-Built by [Digital Energy Studio](https://digitalenergy.work) for
-[Cloud EnergyPlus](https://energyplus.digitalenergy.work) workflows, and
-useful for any agent that needs weather: HVAC sizing, load estimation,
+Useful for any agent that needs weather: HVAC sizing, load estimation,
 solar analysis, or just "do I need a jacket".
 
 - **Data**: [Open-Meteo](https://open-meteo.com) — free, no API key
