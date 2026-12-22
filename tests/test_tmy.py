@@ -1,0 +1,118 @@
+import calendar
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from open_weather_mcp import tools  # noqa: E402
+from open_weather_mcp.tmy import assemble_typical_year, select_typical_months  # noqa: E402
+
+
+def synthetic_years(offsets):
+    """Hourly data for {year: temperature offset}; offset 0 is most typical.
+
+    Every index shifts with the offset (temperature, dew point, wind and
+    solar all move together), so the zero-offset year must win every
+    month against a colder/dimmer and a hotter/brighter year.
+    """
+    hourly = {name: [] for name in (
+        "time", "temperature_2m", "dew_point_2m", "relative_humidity_2m",
+        "wind_speed_10m", "wind_direction_10m", "surface_pressure",
+        "shortwave_radiation", "direct_radiation", "diffuse_radiation",
+        "direct_normal_irradiance", "terrestrial_radiation",
+        "precipitation", "cloud_cover",
+    )}
+    for year, offset in sorted(offsets.items()):
+        for month in range(1, 13):
+            days = calendar.monthrange(year, month)[1]
+            for day in range(1, days + 1):
+                for hour in range(24):
+                    temp = 10 + month + (day % 7) + hour / 10 + offset
+                    solar = max(0.0, 400 - abs(hour - 12) * 60) * (1 + offset / 20)
+                    hourly["time"].append(f"{year}-{month:02d}-{day:02d}T{hour:02d}:00")
+                    hourly["temperature_2m"].append(temp)
+                    hourly["dew_point_2m"].append(temp - 5)
+                    hourly["relative_humidity_2m"].append(60)
+                    hourly["wind_speed_10m"].append(3 + offset / 5)
+                    hourly["wind_direction_10m"].append(180)
+                    hourly["surface_pressure"].append(1013.0)
+                    hourly["shortwave_radiation"].append(solar)
+                    hourly["direct_radiation"].append(solar / 2)
+                    hourly["diffuse_radiation"].append(solar / 2)
+                    hourly["direct_normal_irradiance"].append(solar)
+                    hourly["terrestrial_radiation"].append(300)
+                    hourly["precipitation"].append(0.0)
+                    hourly["cloud_cover"].append(50)
+    return hourly
+
+
+def test_selects_the_typical_year_for_every_month():
+    hourly = synthetic_years({2021: -5.0, 2022: 0.0, 2023: 5.0})
+    selected = select_typical_months(hourly)
+    assert [entry["month"] for entry in selected] == list(range(1, 13))
+    assert all(entry["source_year"] == 2022 for entry in selected)
+    assert all(0 <= entry["fs_score"] < 0.5 for entry in selected)
+
+
+def test_assembled_year_is_8760_hours_in_reference_year():
+    hourly = synthetic_years({2021: -5.0, 2022: 0.0, 2023: 5.0})
+    selected = select_typical_months(hourly)
+    typical = assemble_typical_year(hourly, selected, reference_year=2023)
+    assert len(typical["time"]) == 8760
+    assert typical["time"][0] == "2023-01-01T00:00"
+    assert typical["time"][-1] == "2023-12-31T23:00"
+    assert typical["time"] == sorted(typical["time"])
+
+
+def test_leap_february_source_drops_feb_29():
+    hourly = synthetic_years({2023: 0.0, 2024: 0.0})
+    selected = [
+        {"month": month, "source_year": 2024, "fs_score": 0.0}
+        for month in range(1, 13)
+    ]
+    typical = assemble_typical_year(hourly, selected, reference_year=2023)
+    assert len(typical["time"]) == 8760
+    assert not any(stamp[5:10] == "02-29" for stamp in typical["time"])
+
+
+def test_leap_reference_year_is_rejected():
+    hourly = synthetic_years({2021: -5.0, 2022: 0.0, 2023: 5.0})
+    selected = select_typical_months(hourly)
+    with pytest.raises(ValueError, match="leap year"):
+        assemble_typical_year(hourly, selected, reference_year=2024)
+
+
+def test_single_year_record_is_rejected():
+    with pytest.raises(ValueError, match="at least two"):
+        select_typical_months(synthetic_years({2022: 0.0}))
+
+
+def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
+    hourly = synthetic_years({2021: -5.0, 2022: 0.0, 2023: 5.0})
+
+    def fake_archive(lat, lon, start, end, **kwargs):
+        year = start[:4]
+        rows = [i for i, stamp in enumerate(hourly["time"]) if stamp.startswith(year)]
+        return {
+            "latitude": lat, "longitude": lon, "elevation": 26.0,
+            "utc_offset_seconds": -28800,
+            "hourly": {name: [series[i] for i in rows]
+                       for name, series in hourly.items()},
+        }
+
+    monkeypatch.setattr(tools.client, "archive", fake_archive)
+    output = tmp_path / "san-jose-tmy.epw"
+    result = tools.export_tmy_epw_weather({
+        "latitude": 37.33, "longitude": -121.89,
+        "start_year": 2021, "end_year": 2023, "output_path": str(output),
+    })
+    assert result["hourly_rows"] == 8760
+    assert result["reference_year"] == 2023
+    assert all(entry["source_year"] == 2022 for entry in result["selected_months"])
+    lines = output.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 8 + 8760
+    assert "TMY typical meteorological year" in lines[5]
+    assert "source years Jan-Dec: 2022,2022" in lines[5]
+    assert len(lines[8].split(",")) == 35

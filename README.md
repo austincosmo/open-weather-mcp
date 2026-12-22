@@ -25,6 +25,7 @@ solar analysis, or just "do I need a jacket".
 | `get_historical_weather` | ERA5 reanalysis for a date range (daily or hourly) |
 | `get_simulation_weather` | Hourly dry-bulb, humidity, dew point, wind, pressure, global/direct/diffuse solar, precipitation, cloud cover + heating/cooling degree-days |
 | `export_epw_weather` | A ready-to-load **EPW** file (8760 h for a full year) for EnergyPlus / OpenStudio / DesignBuilder |
+| `export_tmy_epw_weather` | A **TMY** typical-year EPW: most typical month of each calendar month selected from a multi-year ERA5 record (Sandia Finkelstein–Schafer method) |
 | `get_climate_projection` | Downscaled CMIP6 daily data (1950–2050) for future-climate analysis |
 
 `get_simulation_weather` is the energy-simulation workhorse: give it a site
@@ -38,6 +39,16 @@ reanalysis for any historical year, so an agent can hand simulation
 software a weather file for a site that has no TMY station nearby.
 (Actual-year data, not a TMY typical year; fields Open-Meteo lacks use
 EPW missing-value codes.)
+
+`export_tmy_epw_weather` builds the typical year instead: from a
+multi-year ERA5 record (default the last ten complete years) it selects
+the most typical occurrence of each calendar month using the Sandia
+Finkelstein–Schafer statistic over daily dry-bulb, dew-point, wind and
+solar indices — the TMY3 method, with solar carrying half the weight —
+and concatenates them into one 8760-hour EPW. The source year chosen
+for each month is reported in the result and recorded in the file
+header. It is ERA5 grid-cell data, not a station TMY, so prefer a
+prescribed compliance weather file where your jurisdiction has one.
 
 ## Install
 

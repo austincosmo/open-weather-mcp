@@ -26,7 +26,7 @@ def test_epw_structure():
                     elevation_m=26, timezone_offset=-8, source="test")
     lines = epw.splitlines()
     assert lines[0].startswith("LOCATION,San Jose")
-    assert lines[7].startswith("DATA PERIODS,1,1,Data,Wednesday,1/1,1/2")
+    assert lines[7].startswith("DATA PERIODS,1,1,Data,Wednesday,1/1,1/1")
     assert len(lines) == 8 + 24
     first = lines[8].split(",")
     assert len(first) == 35

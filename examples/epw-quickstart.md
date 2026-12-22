@@ -45,10 +45,16 @@ the right choice for:
 - checking how a design would have performed in a specific extreme year,
 - sites with no TMY station nearby.
 
-It is **not** a TMY (typical meteorological year) file. For code
-compliance or "typical" annual energy, use your jurisdiction's TMY/AMY
-rules — or generate several actual years here and report the spread,
-which is often more honest than a single typical year.
+It is **not** a TMY (typical meteorological year) file. For "typical"
+annual energy, `export_tmy_epw_weather` builds one: it selects the most
+typical occurrence of each calendar month from a multi-year ERA5 record
+(default the last ten complete years) with the Sandia
+Finkelstein–Schafer method and concatenates them into a single
+8760-hour EPW, reporting the source year chosen for each month. That
+is ERA5 grid-cell data, not a station TMY — for code compliance, use
+your jurisdiction's prescribed TMY/AMY file where one exists, or
+generate several actual years here and report the spread, which is
+often more honest than a single typical year.
 
 ## 4. What's inside (and what isn't)
 
