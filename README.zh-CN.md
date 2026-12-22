@@ -1,0 +1,100 @@
+# open-weather-mcp
+
+[English](README.md) | 简体中文
+
+面向 AI 智能体的开源天气数据 MCP 服务器——实时天气、预报、历史气候数据，
+以及建筑能耗模型真正需要的逐时气象变量。
+
+任何需要天气数据的智能体都能用：暖通空调（HVAC）选型、负荷估算、
+太阳能分析，或者只是判断"今天要不要穿外套"。
+
+- **数据源**：[Open-Meteo](https://open-meteo.com)——免费、无需 API 密钥
+  （预报、1940 年起的 ERA5 再分析存档、CMIP6 气候预测）。
+- **零依赖**：纯 Python 3.10+ 标准库，stdio 传输。
+- **自然语言地点**：可传地名（`"San Jose, California"`、`"Shanghai"`、
+  `"上海"`），也可为模拟场地传精确经纬度。
+- **单位**：`get_current_weather` 与 `get_forecast` 支持
+  `units: "imperial"`（°F、mph、inch），默认公制；建筑模拟相关工具
+  始终使用 SI 单位。
+
+## 工具
+
+| 工具 | 返回内容 |
+|---|---|
+| `geocode_location` | 地名 → 经纬度、国家、时区 |
+| `get_current_weather` | 气温、相对湿度、风、气压、降水、云量 |
+| `get_forecast` | 1–16 天逐时 + 逐日预报，含太阳辐射 |
+| `get_historical_weather` | 指定日期范围的 ERA5 再分析数据（逐日或逐时） |
+| `get_simulation_weather` | 逐时干球温度、相对湿度、露点、风速风向、气压、总/直射/散射太阳辐射、降水、云量 + 采暖/制冷度日数 |
+| `export_epw_weather` | 可直接加载的 **EPW** 文件（完整一年 8760 小时），适用于 EnergyPlus / OpenStudio / DesignBuilder |
+| `get_climate_projection` | 降尺度 CMIP6 逐日数据（1950–2050），用于未来气候分析 |
+
+`get_simulation_weather` 是建筑能耗模拟的主力工具：给出场地和日期范围，
+它返回 EnergyPlus/OpenStudio 模型需要的逐时序列，并按你选定的基准温度
+计算采暖/制冷度日数，方便快速核查 HVAC 负荷量级。
+
+`export_epw_weather` 更进一步，直接生成行业标准的 **EPW** 文件——
+8 行文件头 + 每行 35 个字段的逐时数据——数据来自任意历史年份的 ERA5
+再分析。这样即使场地附近没有 TMY 气象站，智能体也能给模拟软件提供
+可用的气象文件。（这是实际年份数据，不是 TMY 典型年；Open-Meteo
+没有的字段使用 EPW 缺失值代码填充。）
+
+## 安装
+
+```bash
+pip install git+https://github.com/austincosmo/open-weather-mcp.git
+# 或从克隆的仓库安装：
+pip install .
+```
+
+也可以不安装直接运行：
+
+```bash
+PYTHONPATH=src python3 -m open_weather_mcp
+```
+
+## 在 MCP 客户端中使用
+
+Claude Code：
+
+```bash
+claude mcp add open-weather -- open-weather-mcp
+```
+
+Claude Desktop / Cursor / 其他 stdio 客户端：
+
+```json
+{
+  "mcpServers": {
+    "open-weather": {
+      "command": "open-weather-mcp"
+    }
+  }
+}
+```
+
+然后就可以这样问你的智能体：
+
+- "上海现在天气怎么样？"
+- "获取 2025 年 7 月亚利桑那州凤凰城的逐时模拟气象数据，
+  并告诉我制冷度日数。"
+- "比较过去五年芝加哥和西雅图 1 月的采暖度日数。"
+- "为南京导出 2024 年的 EPW 文件，用于 EnergyPlus 模拟。"
+
+## 示例
+
+- [`examples/epw-quickstart.md`](examples/epw-quickstart.md)（英文）——
+  为任意场地生成 EPW 并在 EnergyPlus / OpenStudio / DesignBuilder 中
+  加载，包括实际年份与 TMY 的区别说明。
+- [`examples/export_epw.py`](examples/export_epw.py)——同样的导出功能
+  写成普通脚本，无需 MCP 客户端。
+
+## 开发
+
+```bash
+python3 -m pytest tests/
+```
+
+## 许可证
+
+MIT。天气数据 © Open-Meteo，CC BY 4.0。
