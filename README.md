@@ -99,6 +99,8 @@ Then ask your agent things like:
   including actual-year vs. TMY guidance.
 - [`examples/export_epw.py`](examples/export_epw.py) — the same export as a
   plain script, no MCP client needed.
+- [`examples/export_tmy.py`](examples/export_tmy.py) — TMY typical-year
+  EPW as a plain script, printing the source year chosen for each month.
 
 ## Development
 

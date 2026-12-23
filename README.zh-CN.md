@@ -97,6 +97,8 @@ Claude Desktop / Cursor / 其他 stdio 客户端：
   加载，包括实际年份与 TMY 的区别说明。
 - [`examples/export_epw.py`](examples/export_epw.py)——同样的导出功能
   写成普通脚本，无需 MCP 客户端。
+- [`examples/export_tmy.py`](examples/export_tmy.py)——TMY 典型年 EPW
+  导出脚本，会打印每个月选中的来源年份。
 
 ## 开发
 
