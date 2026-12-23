@@ -34,3 +34,24 @@ def test_epw_structure():
     assert first[6] == "10.0" and first[9] == "101300"  # dry-bulb °C, pressure Pa
     last = lines[-1].split(",")
     assert last[3] == "24"  # final hour labelled 24, same day
+
+
+def test_epw_location_header_and_wind_units():
+    # Regression (external review 2026-12-22): LOCATION header was missing
+    # the WMO field (columns shifted) and wind km/h was written as m/s.
+    hourly = {
+        "time": ["2025-06-01T00:00"],
+        "temperature_2m": [20.0], "dew_point_2m": [10.0],
+        "relative_humidity_2m": [50], "surface_pressure": [1013.0],
+        "shortwave_radiation": [0], "direct_normal_irradiance": [0],
+        "diffuse_radiation": [0], "wind_direction_10m": [180],
+        "wind_speed_10m": [23.1],  # km/h from Open-Meteo
+        "cloud_cover": [0], "precipitation": [0.0],
+    }
+    epw = build_epw(hourly, city="Berlin", latitude=52.52, longitude=13.41,
+                    elevation_m=34, timezone_offset=1, source="test")
+    header = epw.splitlines()[0].split(",")
+    assert header == ["LOCATION", "Berlin", "", "", "Open-Meteo", "999999",
+                      "52.52", "13.41", "1.0", "34.0"]
+    row = epw.splitlines()[8].split(",")
+    assert row[21] == "6.4"  # 23.1 km/h = 6.42 m/s
