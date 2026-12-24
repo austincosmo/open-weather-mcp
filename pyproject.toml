@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Digital Energy Studio" }]
 keywords = ["mcp", "model-context-protocol", "weather", "open-meteo", "energy-simulation", "energyplus"]
-dependencies = []
+dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.scripts]
 open-weather-mcp = "open_weather_mcp.server:main"

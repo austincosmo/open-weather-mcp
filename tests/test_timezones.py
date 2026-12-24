@@ -1,5 +1,7 @@
 """Local standard time: EPW must not depend on the export date's DST."""
 import sys
+
+import pytest
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,11 +16,23 @@ from open_weather_mcp.timezones import (  # noqa: E402
 def test_standard_offset_ignores_dst_both_hemispheres():
     assert standard_offset_hours("America/Los_Angeles", 2025) == -8.0
     assert standard_offset_hours("Europe/Berlin", 2025) == 1.0
-    # Southern hemisphere: January is DST, standard is still the minimum.
+    # Southern hemisphere: January is DST.
     assert standard_offset_hours("Australia/Sydney", 2025) == 10.0
     assert standard_offset_hours("Asia/Kathmandu", 2025) == 5.75
-    assert standard_offset_hours(None, 2025, fallback_hours=-7.0) == -7.0
-    assert standard_offset_hours("Not/AZone", 2025, fallback_hours=3.0) == 3.0
+    assert standard_offset_hours("Africa/Casablanca", 2025) == 1.0
+
+
+def test_missing_time_zone_database(monkeypatch):
+    from open_weather_mcp import timezones
+
+    def unavailable(name):
+        raise timezones.ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(timezones, "ZoneInfo", unavailable)
+    with pytest.raises(ValueError, match="tzdata"):
+        hourly_to_local_standard({"time": [0]}, "America/Los_Angeles", 2025)
+    with pytest.raises(ValueError, match="Missing IANA"):
+        standard_offset_hours(None, 2025)
 
 
 def test_unixtime_converts_to_local_standard_across_dst():

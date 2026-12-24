@@ -1,4 +1,4 @@
-"""MCP server over stdio (JSON-RPC 2.0), zero dependencies.
+"""MCP server over stdio (JSON-RPC 2.0).
 
 Implements the Model Context Protocol lifecycle: initialize, tools/list,
 tools/call, ping. Works with Claude Code, Claude Desktop, Cursor, OpenCode,

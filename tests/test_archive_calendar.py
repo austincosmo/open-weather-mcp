@@ -76,7 +76,8 @@ def test_forecast_does_not_claim_era5(monkeypatch):
     def fake_get(url, params):
         assert url == client.FORECAST_URL
         assert "models" not in params
-        return {}
+        return {"timezone": "UTC", "utc_offset_seconds": 0,
+                "hourly": {"time": [0], "temperature_2m": [10]}}
 
     monkeypatch.setattr(client, "_get", fake_get)
     result = tools.get_simulation_weather({"latitude": 0, "longitude": 0})

@@ -32,7 +32,7 @@ def day(monkeypatch):
     hourly = {k: [10.0] * 24 for k in tools.SIMULATION_HOURLY}
     hourly["surface_pressure"] = [1013.0] * 24
     hourly["time"] = [f"2023-01-01T{h:02d}:00" for h in range(1, 24)] + ["2023-01-02T00:00"]
-    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: {"hourly": hourly})
+    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: {"timezone": "UTC", "hourly": hourly})
     return hourly
 
 
@@ -75,6 +75,7 @@ def test_partial_coverage_and_epw_codes(day):
 
 @pytest.mark.parametrize("valid", [0, 12, 24])
 def test_temperature_coverage(day, valid):
+    day["time"] = [f"2023-01-01T{h:02d}:00" for h in range(24)]
     day["temperature_2m"] = [8] * valid + [None] * (24 - valid)
     result = tools.get_simulation_weather(ARGS)
     assert result["temperature_coverage"] == {
