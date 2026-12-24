@@ -54,6 +54,19 @@ for each month is reported in the result and recorded in the file
 header. It is ERA5 grid-cell data, not a station TMY, so prefer a
 prescribed compliance weather file where your jurisdiction has one.
 
+## Weather data checks
+
+Both EPW tools require consecutive hourly timestamps and aligned source columns.
+An empty or entirely missing column, an invalid measurement or a gap stops the
+export before writing. Individual nulls use EPW missing codes. Check
+`quality.status` and `quality.missing_values` for coverage of the exported rows.
+TMY candidates require complete days for all four scoring variables throughout
+the month and at least two eligible years per month. Source years must share
+the same site metadata and standard offset.
+
+Simulation degree-days use valid temperatures only. Compare
+`temperature_coverage.valid_hours` with `expected_hours` before using totals.
+
 ## Install
 
 ```bash

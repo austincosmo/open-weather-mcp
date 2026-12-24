@@ -10,6 +10,7 @@ are filled with the EPW missing-value codes, which simulators accept.
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -83,14 +84,14 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
         ghi = _v(hourly.get("shortwave_radiation"), i, MISSING["radiation"])
         dni = _v(hourly.get("direct_normal_irradiance"), i, MISSING["radiation"])
         dhi = _v(hourly.get("diffuse_radiation"), i, MISSING["radiation"])
-        # Horizontal infrared: estimate from dew point (sky emissivity,
-        # Idso & Jackson) — Open-Meteo's terrestrial_radiation is
-        # top-of-atmosphere, not the surface longwave EPW expects.
-        import math
-        t_dry = _v(hourly.get("temperature_2m"), i, 20.0) + 273.15
-        t_dew = _v(hourly.get("dew_point_2m"), i, 10.0) + 273.15
-        emissivity = min(1.0, 0.787 + 0.764 * math.log(t_dew / 273.0))
-        infrared = emissivity * 5.67e-8 * t_dry ** 4
+        # Clark and Allen clear-sky emissivity requires both temperatures.
+        dry = _v(hourly.get("temperature_2m"), i, math.nan)
+        dew = _v(hourly.get("dew_point_2m"), i, math.nan)
+        infrared = MISSING["radiation"]
+        if math.isfinite(dry) and math.isfinite(dew):
+            emissivity = min(1.0, 0.787 + 0.764 * math.log((dew + 273.15) / 273.0))
+            infrared = emissivity * 5.67e-8 * (dry + 273.15) ** 4
+        rain = _v(hourly.get("precipitation"), i, math.nan)
         cloud = _v(hourly.get("cloud_cover"), i, -1)
         sky_tenths = round(cloud / 10) if cloud >= 0 else MISSING["sky"]
         row = [
@@ -112,7 +113,7 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
             9, 999999999,  # present weather observation / codes
             999, 999, 999, 99, 999,  # precipitable water, aerosol, snow depth, days since snow, albedo
             f"{_v(hourly.get('precipitation'), i, 999):.1f}",
-            1 if _v(hourly.get("precipitation"), i, 0) > 0 else 0,
+            99 if math.isnan(rain) else int(rain > 0),
         ]
         lines.append(",".join(str(x) for x in row))
     if leap_observed:

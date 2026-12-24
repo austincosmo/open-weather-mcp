@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from . import client
 from .epw import build_epw
+from .observations import BOUNDS, check_columns, quality_report, validate_values, validate_window
 from .timezones import hourly_to_local_standard
 from .tmy import assemble_typical_year, select_typical_months
 
@@ -85,8 +86,7 @@ def _loc(args: dict[str, Any]) -> tuple[float, float, str | None]:
     return client.resolve_location(args.get("location"), args.get("latitude"), args.get("longitude"))
 
 
-def _archive_local_standard(lat: float, lon: float, start: str, end: str,
-                            hourly_vars: list[str]) -> tuple[dict[str, Any], dict[str, list], float]:
+def _archive_local_standard(lat: float, lon: float, start: str, end: str) -> tuple[dict[str, Any], dict[str, list], float]:
     """Archive hourly data as end-of-interval labels in local standard time.
 
     ``timezone=auto`` alone would stamp the whole response with the
@@ -110,10 +110,12 @@ def _archive_local_standard(lat: float, lon: float, start: str, end: str,
         lat, lon,
         fetch_start.isoformat(),
         (end_day + timedelta(days=2)).isoformat(),
-        hourly=",".join(hourly_vars), timezone="auto", timeformat="unixtime",
+        hourly=",".join(BOUNDS), timezone="auto", timeformat="unixtime",
     )
+    raw = data.get("hourly") or {}
+    check_columns(raw)
     hourly, offset = hourly_to_local_standard(
-        data.get("hourly") or {}, data.get("timezone"), start_day.year,
+        raw, data.get("timezone"), start_day.year,
         fallback_offset_hours=float(data.get("utc_offset_seconds") or 0) / 3600,
     )
     window_start = datetime(start_day.year, start_day.month, start_day.day)
@@ -123,9 +125,10 @@ def _archive_local_standard(lat: float, lon: float, start: str, end: str,
         if window_start < datetime.fromisoformat(stamp) <= window_end
     ]
     filtered = {
-        name: [series[i] for i in keep if i < len(series)]
-        for name, series in hourly.items()
+        name: [hourly[name][i] for i in keep]
+        for name in ("time", *BOUNDS)
     }
+    validate_window(filtered, window_start, window_end)
     return data, filtered, offset
 
 
@@ -264,7 +267,18 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         source = "Open-Meteo forecast"
     hourly = data.get("hourly") or {}
     # Degree-days from hourly temperature: a quick sanity metric for HVAC sizing.
-    temps = [t for t in hourly.get("temperature_2m", []) if t is not None]
+    from datetime import date
+
+    if historical:
+        span = date.fromisoformat(args["end_date"]) - date.fromisoformat(args["start_date"])
+        expected_hours = (span.days + 1) * 24
+    else:
+        expected_hours = (days + int(args.get("past_days", 0))) * 24
+    temperatures = hourly.get("temperature_2m") or []
+    if len(temperatures) > len(hourly.get("time") or []):
+        raise ValueError("Temperature series exceeds the number of hourly timestamps.")
+    validate_values("temperature_2m", hourly.get("time") or [], temperatures)
+    temps = [t for t in temperatures if t is not None]
     degree_days = None
     if temps:
         base_h = float(args.get("heating_base_c", 18.0))
@@ -283,9 +297,15 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         "timezone": data.get("timezone"), "elevation_m": data.get("elevation"),
         "hourly_units": data.get("hourly_units"),
         "degree_days": degree_days,
+        "temperature_coverage": {
+            "expected_hours": expected_hours, "valid_hours": len(temps),
+            "complete": len(temps) == expected_hours,
+        },
         "note": "Variables map to EnergyPlus weather inputs (dry-bulb, humidity, wind, solar, pressure). "
                 "For a full EPW file, pair this with a typical-year dataset.",
     }
+    if len(temps) != expected_hours:
+        result["note"] += " Incomplete temperature coverage. Degree-days use valid hours only."
     if historical:
         result["model"] = client.ARCHIVE_MODEL
     if _detail(args) == "full":
@@ -319,7 +339,7 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         start, end = f"{year}-01-01", f"{year}-12-31"
     else:
         start, end = args["start_date"], args["end_date"]
-    data, hourly, offset = _archive_local_standard(lat, lon, start, end, SIMULATION_HOURLY)
+    data, hourly, offset = _archive_local_standard(lat, lon, start, end)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     epw = build_epw(
         hourly, city=city, latitude=float(data.get("latitude", lat)),
@@ -331,12 +351,13 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     rows = len(hourly.get("time") or [])
     result: dict[str, Any] = {
         "model": client.ARCHIVE_MODEL,
+        "quality": quality_report(hourly),
         "format": "EPW (EnergyPlus Weather)",
         "resolved_location": name, "start_date": start, "end_date": end,
         "hourly_rows": rows, "bytes": len(epw.encode("utf-8")),
         "header": epw.splitlines()[:8],
         "note": "Actual-year ERA5 data, not a TMY typical year. "
-                "Load directly in EnergyPlus/OpenStudio/DesignBuilder.",
+                "Check quality.missing_values before simulation.",
     }
     if args.get("output_path"):
         from pathlib import Path
@@ -390,8 +411,13 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     offset = 0.0
     for year in range(start_year, end_year + 1):
-        data, year_hourly, offset = _archive_local_standard(
-            lat, lon, f"{year}-01-01", f"{year}-12-31", SIMULATION_HOURLY)
+        data, year_hourly, year_offset = _archive_local_standard(
+            lat, lon, f"{year}-01-01", f"{year}-12-31")
+        if meta and (year_offset != offset or any(
+            data.get(k) != meta.get(k) for k in ("latitude", "longitude", "elevation", "timezone")
+        )):
+            raise ValueError(f"Inconsistent archive site or standard offset in {year}.")
+        offset = year_offset
         meta = meta or data
         for variable, series in year_hourly.items():
             hourly.setdefault(variable, []).extend(series or [])
@@ -417,6 +443,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         "model": client.ARCHIVE_MODEL,
         "format": "EPW (EnergyPlus Weather), TMY typical year",
         "resolved_location": name,
+        "quality": quality_report(typical),
         "record_years": [start_year, end_year],
         "reference_year": reference_year,
         "selected_months": [

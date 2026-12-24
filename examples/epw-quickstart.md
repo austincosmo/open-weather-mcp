@@ -62,7 +62,8 @@ often more honest than a single typical year.
 Populated from ERA5: dry-bulb, dew point, relative humidity, station
 pressure, global/direct-normal/diffuse solar, wind direction and speed,
 total sky cover, liquid precipitation depth. Horizontal infrared is
-estimated from dew point (Idso & Jackson sky emissivity). Fields
+estimated from dry-bulb and dew-point temperatures using Clark and Allen
+clear-sky emissivity. If either input is missing, the infrared field is 9999. Fields
 Open-Meteo does not provide — illuminance, ceiling height, snow,
 aerosol optical depth — carry the standard EPW missing-value codes,
 which simulators accept. Hours are labelled 1–24 as the end of the
