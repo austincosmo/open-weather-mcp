@@ -85,6 +85,22 @@ the same site metadata and standard offset.
 Simulation degree-days use valid temperatures only. Compare
 `temperature_coverage.valid_hours` with `expected_hours` before using totals.
 
+## EPW export settings
+
+For both export tools, pass a filename such as `"output_path": "berlin-2024.epw"`.
+Absolute paths and subdirectories are no longer accepted. The server returns the
+saved path. Omit `output_path` for inline text.
+
+- Files go to `~/weather` on the server by default. Set `OPEN_WEATHER_MCP_EXPORT_DIR`
+  in the server environment to a private absolute directory without symlinks.
+  An empty value disables disk exports. Use a filesystem supporting hard links
+  for atomic creation without overwriting.
+- Existing files are preserved by default. Only pass `"overwrite": true` after
+  the user approves replacing that file. The server does not prompt separately.
+- Choose a completed year or an inclusive date range up to one year. Simulation
+  requests require both historical dates or forecast options. Specify a place
+  name or a complete coordinate pair. Unknown arguments are rejected.
+
 ## Install
 
 ```bash

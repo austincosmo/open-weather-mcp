@@ -9,13 +9,16 @@ using ERA5 reanalysis from Open-Meteo. No weather station, no API key.
 Through your MCP client, ask the agent:
 
 > Export an EPW file for San Jose, California for 2025 to
-> `~/weather/san-jose-2025.epw`.
+> `san-jose-2025.epw`.
+
+Pass only the filename. The default directory is `~/weather` on the server.
+See [export settings](../README.md#epw-export-settings) to change or disable it.
 
 Or without an MCP client, from a clone of this repo:
 
 ```bash
-PYTHONPATH=src python3 examples/export_epw.py "San Jose, California" 2025
-# Wrote san-jose-california-2025.epw (8760 hours)
+PYTHONPATH=src python3 examples/export_epw.py "San Jose, California" 2025 san-jose-2025.epw
+# Wrote .../weather/san-jose-2025.epw (8760 hours)
 ```
 
 A common year has 8760 hourly rows and a leap year has 8784, plus the 8 EPW header lines.
@@ -25,7 +28,7 @@ week) — the `DATA PERIODS` header then covers just that range.
 
 ## 2. Load it in your simulator
 
-- **EnergyPlus (CLI):** `energyplus -w san-jose-2025.epw model.idf`
+- **EnergyPlus (CLI):** `energyplus -w ~/weather/san-jose-2025.epw model.idf`
   (add `-d out/` for the output directory). The run period in your IDF
   must fall inside the EPW's data period.
 - **OpenStudio:** Site tab → Weather File → browse to the `.epw`. If

@@ -13,14 +13,16 @@ from typing import Any, Callable
 
 from . import client
 from .epw import build_epw
+from .exports import export_target, finish_export
+from .validation import validate
 from .observations import BOUNDS, check_columns, quality_report, validate_values, validate_window
 from .timezones import hourly_to_local_standard
 from .tmy import assemble_typical_year, select_typical_months
 
 LOCATION_PROPS = {
-    "location": {"type": "string", "description": "Place name, e.g. 'San Jose, California' or 'Shanghai'. Geocoded automatically."},
-    "latitude": {"type": "number", "description": "Latitude in decimal degrees (use with longitude instead of location)."},
-    "longitude": {"type": "number", "description": "Longitude in decimal degrees."},
+    "location": {"type": "string", "description": "Use a place name instead of coordinates, e.g. 'San Jose, California' or 'Shanghai'. Geocoded automatically."},
+    "latitude": {"type": "number", "minimum": -90, "maximum": 90, "description": "Latitude in decimal degrees. Supply both coordinates instead of location."},
+    "longitude": {"type": "number", "minimum": -180, "maximum": 180, "description": "Longitude in decimal degrees."},
 }
 
 # Variables a building-energy model (EnergyPlus / OpenStudio) actually needs.
@@ -228,6 +230,7 @@ def _with_place(data: dict[str, Any], name: str | None) -> dict[str, Any]:
 
 
 def geocode_location(args: dict[str, Any]) -> dict[str, Any]:
+    validate(args, SCHEMAS["geocode_location"])
     return client.geocode(args["name"], count=int(args.get("count", 5)), language=args.get("language", "en"))
 
 
@@ -240,6 +243,7 @@ def _unit_params(args: dict[str, Any]) -> dict[str, str]:
 
 
 def get_current_weather(args: dict[str, Any]) -> dict[str, Any]:
+    validate(args, SCHEMAS["get_current_weather"])
     lat, lon, name = _loc(args)
     data = client.forecast(
         lat, lon,
@@ -251,8 +255,9 @@ def get_current_weather(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
+    validate(args, SCHEMAS["get_forecast"])
     lat, lon, name = _loc(args)
-    days = max(1, min(16, int(args.get("days", 7))))
+    days = args.get("days", 7)
     detail = _detail(args)
     params: dict[str, Any] = {
         "daily": "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
@@ -274,6 +279,7 @@ def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
+    validate(args, SCHEMAS["get_historical_weather"])
     lat, lon, name = _loc(args)
     granularity = args.get("granularity", "daily")
     detail = _detail(args)
@@ -323,13 +329,14 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
     Source is the forecast API for recent/future dates, or the archive
     (ERA5 reanalysis) when start_date/end_date are given.
     """
+    validate(args, SCHEMAS["get_simulation_weather"])
     lat, lon, name = _loc(args)
     historical = bool(args.get("start_date") and args.get("end_date"))
     if historical:
         data = _archive_hours(lat, lon, args["start_date"], args["end_date"])
         source = "Open-Meteo archive (ERA5 reanalysis)"
     else:
-        days = max(1, min(16, int(args.get("days", 7))))
+        days = args.get("days", 7)
         data = _simulation_forecast(lat, lon, days, int(args.get("past_days", 0)))
         source = "Open-Meteo forecast"
     hourly = data.get("hourly") or {}
@@ -396,10 +403,12 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     """Generate an EPW file (EnergyPlus/OpenStudio/DesignBuilder weather).
 
     Give a full `year` for an actual-year file (8760 or 8784 hours) from ERA5, or a
-    start_date/end_date range. With `output_path` the file is written where
-    the MCP server runs and only a summary is returned (a full year is
+    start_date/end_date range of at most one year. With `output_path` the
+    file is written in the configured export directory and only a summary is returned (a full year is
     ~700 KB of text); without it, EPW text is returned inline.
     """
+    validate(args, SCHEMAS["export_epw_weather"])
+    target = export_target(args)
     lat, lon, name = _loc(args)
     if args.get("year"):
         year = int(args["year"])
@@ -426,15 +435,7 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         "note": "Actual-year ERA5 data, not a TMY typical year. "
                 "Check quality.missing_values before simulation.",
     }
-    if args.get("output_path"):
-        from pathlib import Path
-        path = Path(args["output_path"]).expanduser()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(epw, encoding="utf-8")
-        result["output_path"] = str(path)
-    else:
-        result["epw_text"] = epw
-    return result
+    return finish_export(result, epw, target, overwrite=args.get("overwrite", False))
 
 
 def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
@@ -449,7 +450,8 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     """
     import calendar
 
-    lat, lon, name = _loc(args)
+    validate(args, SCHEMAS["export_tmy_epw_weather"])
+    target = export_target(args)
     end_year = int(args.get("end_year") or date.today().year - 1)
     start_year = int(args.get("start_year") or end_year - 9)
     if end_year >= date.today().year:
@@ -473,6 +475,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
             )
         reference_year -= 1
 
+    lat, lon, name = _loc(args)
     hourly: dict[str, list] = {}
     meta: dict[str, Any] = {}
     offset = 0.0
@@ -527,18 +530,11 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
                 "energy where no TMY station exists, not where a jurisdiction "
                 "prescribes a specific compliance weather file.",
     }
-    if args.get("output_path"):
-        from pathlib import Path
-        path = Path(args["output_path"]).expanduser()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(epw, encoding="utf-8")
-        result["output_path"] = str(path)
-    else:
-        result["epw_text"] = epw
-    return result
+    return finish_export(result, epw, target, overwrite=args.get("overwrite", False))
 
 
 def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
+    validate(args, SCHEMAS["get_climate_projection"])
     lat, lon, name = _loc(args)
     models = args.get("models", "EC_Earth3P_HR")
     data = client.climate(
@@ -561,13 +557,19 @@ def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
     }, name)
 
 
+EXPORT_PROPS = {
+    "output_path": {"type": "string", "description": "Single .epw filename in the configured export directory. Omit for inline text."},
+    "overwrite": {"type": "boolean", "default": False, "description": "Replace an existing EPW only with explicit user approval."},
+}
+
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "geocode_location",
         "description": "Resolve a place name to coordinates (latitude/longitude, country, timezone, population).",
         "inputSchema": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Place name to search for."},
-            "count": {"type": "integer", "description": "Max results (default 5)."},
+            "count": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max results (default 5)."},
             "language": {"type": "string", "description": "Result language code, e.g. 'en' or 'zh' (default 'en')."},
         }, "required": ["name"]},
         "handler": geocode_location,
@@ -583,7 +585,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Forecast for the next 1-16 days, including solar radiation. Daily summary by default; detail='full' adds the hourly series.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "days": {"type": "integer", "description": "Forecast days, 1-16 (default 7)."},
+            "days": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Forecast days, 1-16 (default 7)."},
             "units": {"type": "string", "enum": ["metric", "imperial"], "description": "Unit system (default metric)."},
             "detail": DETAIL_PROP,
         }},
@@ -594,8 +596,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly. Compact summary by default (per-day aggregates for hourly, per-month for long daily ranges); detail='full' returns raw rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
-            "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
+            "start_date": {"type": "string", "format": "date", "description": "Start date YYYY-MM-DD."},
+            "end_date": {"type": "string", "format": "date", "description": "End date YYYY-MM-DD."},
             "granularity": {"type": "string", "enum": ["daily", "hourly"], "description": "Default 'daily'."},
             "detail": DETAIL_PROP,
         }, "required": ["start_date", "end_date"]},
@@ -611,10 +613,10 @@ TOOLS: list[dict[str, Any]] = [
                        "(ERA5) data, or days for a forecast.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "start_date": {"type": "string", "description": "Historical start YYYY-MM-DD (with end_date)."},
-            "end_date": {"type": "string", "description": "Historical end YYYY-MM-DD."},
-            "days": {"type": "integer", "description": "Forecast days 1-16 when no dates given (default 7)."},
-            "past_days": {"type": "integer", "description": "Include this many past days in forecast mode (0-92)."},
+            "start_date": {"type": "string", "format": "date", "description": "Historical start YYYY-MM-DD (with end_date)."},
+            "end_date": {"type": "string", "format": "date", "description": "Historical end YYYY-MM-DD."},
+            "days": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Forecast days 1-16 when no dates given (default 7)."},
+            "past_days": {"type": "integer", "minimum": 0, "maximum": 92, "description": "Include this many past days in forecast mode (0-92)."},
             "heating_base_c": {"type": "number", "description": "Heating degree-day base °C (default 18)."},
             "cooling_base_c": {"type": "number", "description": "Cooling degree-day base °C (default 24)."},
             "detail": DETAIL_PROP,
@@ -625,15 +627,15 @@ TOOLS: list[dict[str, Any]] = [
         "name": "export_epw_weather",
         "description": "Generate an EPW weather file for building energy simulation software "
                        "(EnergyPlus, OpenStudio, DesignBuilder, IES-VE). Give a full year for an "
-                       "actual-year EPW (8760 hours, 8784 in leap years) from ERA5 reanalysis, or a date range. Set "
-                       "output_path to write the .epw file where the server runs (recommended for "
+                       "actual-year EPW (8760 hours, 8784 in leap years) from ERA5 reanalysis, or a range up to one year. Set "
+                       "output_path to a .epw filename in the configured export directory (recommended for "
                        "a full year); otherwise EPW text is returned inline.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "year": {"type": "integer", "description": "Full historical year, e.g. 2025 (8760 hours)."},
-            "start_date": {"type": "string", "description": "Range start YYYY-MM-DD (instead of year)."},
-            "end_date": {"type": "string", "description": "Range end YYYY-MM-DD."},
-            "output_path": {"type": "string", "description": "Write the EPW file to this path instead of returning text."},
+            "year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "Full historical year, e.g. 2025 (8760 hours)."},
+            "start_date": {"type": "string", "format": "date", "description": "Range start YYYY-MM-DD (instead of year)."},
+            "end_date": {"type": "string", "format": "date", "description": "Range end YYYY-MM-DD."},
+            **EXPORT_PROPS,
         }},
         "handler": export_epw_weather,
     },
@@ -645,14 +647,14 @@ TOOLS: list[dict[str, Any]] = [
                        "a multi-year ERA5 record with the Sandia Finkelstein-Schafer method "
                        "and concatenated into one 8760-hour year. Use for typical annual "
                        "energy; use export_epw_weather for a specific actual year. Set "
-                       "output_path to write the .epw file where the server runs "
+                       "output_path to a .epw filename in the configured export directory "
                        "(recommended); otherwise EPW text is returned inline.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "start_year": {"type": "integer", "description": "First record year (default: end_year - 9)."},
-            "end_year": {"type": "integer", "description": "Last complete record year (default: last year). Record must span 2-30 years; 10+ recommended."},
-            "reference_year": {"type": "integer", "description": "Non-leap year labelling the assembled rows (default: latest non-leap year <= end_year)."},
-            "output_path": {"type": "string", "description": "Write the EPW file to this path instead of returning text."},
+            "start_year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "First record year (default: end_year - 9)."},
+            "end_year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "Last complete record year (default: last year). Record must span 2-30 years; 10+ recommended."},
+            "reference_year": {"type": "integer", "minimum": 1, "maximum": 9998, "description": "Non-leap year labelling the assembled rows (default: latest non-leap year <= end_year)."},
+            **EXPORT_PROPS,
         }},
         "handler": export_tmy_epw_weather,
     },
@@ -661,14 +663,18 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis. Per-month summary for long ranges by default; detail='full' returns raw daily rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
-            "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
-            "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
+            "start_date": {"type": "string", "format": "date", "description": "Start date YYYY-MM-DD."},
+            "end_date": {"type": "string", "format": "date", "description": "End date YYYY-MM-DD."},
             "models": {"type": "string", "description": "Climate model, e.g. EC_Earth3P_HR (default), MPI_ESM1_2_XR, CMCC_CM2_VHR4."},
             "detail": DETAIL_PROP,
         }, "required": ["start_date", "end_date"]},
         "handler": get_climate_projection,
     },
 ]
+
+SCHEMAS = {t["name"]: t["inputSchema"] for t in TOOLS}
+for schema in SCHEMAS.values():
+    schema["additionalProperties"] = False
 
 HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {t["name"]: t["handler"] for t in TOOLS}
 
