@@ -5,7 +5,7 @@ Usage:
     PYTHONPATH=src python3 examples/export_epw.py "San Jose, California" 2025 san-jose-2025.epw
     PYTHONPATH=src python3 examples/export_epw.py "Phoenix, AZ" 2024   # writes phoenix-az-2024.epw
 
-The file is ERA5 reanalysis for that calendar year (8760 hours), ready to
+The file is ERA5 reanalysis for that calendar year (8760 hours, or 8784 in leap years), ready to
 load in EnergyPlus / OpenStudio / DesignBuilder. It is actual-year data,
 not a TMY typical year — see examples/epw-quickstart.md for when that
 matters and how to load the file in each simulator.

@@ -123,6 +123,8 @@ def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
         "start_year": 2021, "end_year": 2023, "output_path": str(output),
     })
     assert result["hourly_rows"] == 8760
+    assert result["model"] == "era5"
+    assert result["header"][4].split(",")[1] == "No"
     assert result["reference_year"] == 2023
     assert all(entry["source_year"] == 2022 for entry in result["selected_months"])
     lines = output.read_text(encoding="utf-8").splitlines()

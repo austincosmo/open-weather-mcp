@@ -30,7 +30,7 @@
 | `get_forecast` | 1–16 天逐时 + 逐日预报，含太阳辐射 |
 | `get_historical_weather` | 指定日期范围的 ERA5 再分析数据（逐日或逐时） |
 | `get_simulation_weather` | 逐时干球温度、相对湿度、露点、风速风向、气压、总/直射/散射太阳辐射、降水、云量 + 采暖/制冷度日数 |
-| `export_epw_weather` | 可直接加载的 **EPW** 文件（完整一年 8760 小时），适用于 EnergyPlus / OpenStudio / DesignBuilder |
+| `export_epw_weather` | 可直接加载的 **EPW** 文件（平年 8760 小时，闰年 8784 小时），适用于 EnergyPlus / OpenStudio / DesignBuilder |
 | `export_tmy_epw_weather` | **TMY** 典型年 EPW：从多年 ERA5 记录中按 Sandia Finkelstein–Schafer 方法为每个日历月选出最典型的月份 |
 | `get_climate_projection` | 降尺度 CMIP6 逐日数据（1950–2050），用于未来气候分析 |
 
@@ -39,7 +39,7 @@
 计算采暖/制冷度日数，方便快速核查 HVAC 负荷量级。
 
 `export_epw_weather` 更进一步，直接生成行业标准的 **EPW** 文件——
-8 行文件头 + 每行 35 个字段的逐时数据——数据来自任意历史年份的 ERA5
+8 行文件头 + 每行 35 个字段的逐时数据——数据来自明确指定 `models=era5` 的历史 ERA5
 再分析。这样即使场地附近没有 TMY 气象站，智能体也能给模拟软件提供
 可用的气象文件。（这是实际年份数据，不是 TMY 典型年；Open-Meteo
 没有的字段使用 EPW 缺失值代码填充。）

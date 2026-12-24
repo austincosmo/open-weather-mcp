@@ -95,15 +95,20 @@ def _archive_local_standard(lat: float, lon: float, start: str, end: str,
     is widened by two days each side (archive dates are interpreted in
     the requested zone) and rows are filtered to the EPW window
     ``(start 00:00, end+1day 00:00]``: a full year is then exactly
-    Jan 1 hour 1 .. Dec 31 hour 24, 8760 rows.
+    Jan 1 hour 1 .. Dec 31 hour 24, 8760 or 8784 rows.
     """
     from datetime import date, datetime, timedelta
 
     start_day = date.fromisoformat(start)
     end_day = date.fromisoformat(end)
+    # Padding must stay within the ERA5 archive.
+    archive_start = date(1940, 1, 1)
+    if start_day < archive_start:
+        raise ValueError("ERA5 coverage starts on 1940-01-01.")
+    fetch_start = max(start_day - timedelta(days=2), archive_start)
     data = client.archive(
         lat, lon,
-        (start_day - timedelta(days=2)).isoformat(),
+        fetch_start.isoformat(),
         (end_day + timedelta(days=2)).isoformat(),
         hourly=",".join(hourly_vars), timezone="auto", timeformat="unixtime",
     )
@@ -208,8 +213,9 @@ def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
         data = _convert_hourly_local_standard(data)
     if detail == "full":
         keys = ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")
-        return _with_place({k: data.get(k) for k in keys if k in data}, name)
+        return _with_place({"model": client.ARCHIVE_MODEL, **{k: data[k] for k in keys if k in data}}, name)
     base = {k: data.get(k) for k in ("latitude", "longitude", "timezone")}
+    base["model"] = client.ARCHIVE_MODEL
     if granularity == "hourly":
         hourly = data.get("hourly") or {}
         rows = len(hourly.get("time") or [])
@@ -243,7 +249,8 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
     (ERA5 reanalysis) when start_date/end_date are given.
     """
     lat, lon, name = _loc(args)
-    if args.get("start_date") and args.get("end_date"):
+    historical = bool(args.get("start_date") and args.get("end_date"))
+    if historical:
         data = client.archive(lat, lon, args["start_date"], args["end_date"],
                               hourly=",".join(SIMULATION_HOURLY), timezone="auto",
                               timeformat="unixtime")
@@ -279,6 +286,8 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         "note": "Variables map to EnergyPlus weather inputs (dry-bulb, humidity, wind, solar, pressure). "
                 "For a full EPW file, pair this with a typical-year dataset.",
     }
+    if historical:
+        result["model"] = client.ARCHIVE_MODEL
     if _detail(args) == "full":
         result["hourly"] = hourly
     else:
@@ -299,7 +308,7 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
 def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     """Generate an EPW file (EnergyPlus/OpenStudio/DesignBuilder weather).
 
-    Give a full `year` for an 8760-hour actual-year file from ERA5, or a
+    Give a full `year` for an actual-year file (8760 or 8784 hours) from ERA5, or a
     start_date/end_date range. With `output_path` the file is written where
     the MCP server runs and only a summary is returned (a full year is
     ~700 KB of text); without it, EPW text is returned inline.
@@ -321,6 +330,7 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     )
     rows = len(hourly.get("time") or [])
     result: dict[str, Any] = {
+        "model": client.ARCHIVE_MODEL,
         "format": "EPW (EnergyPlus Weather)",
         "resolved_location": name, "start_date": start, "end_date": end,
         "hourly_rows": rows, "bytes": len(epw.encode("utf-8")),
@@ -404,6 +414,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         ),
     )
     result: dict[str, Any] = {
+        "model": client.ARCHIVE_MODEL,
         "format": "EPW (EnergyPlus Weather), TMY typical year",
         "resolved_location": name,
         "record_years": [start_year, end_year],
@@ -519,7 +530,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "export_epw_weather",
         "description": "Generate an EPW weather file for building energy simulation software "
                        "(EnergyPlus, OpenStudio, DesignBuilder, IES-VE). Give a full year for an "
-                       "8760-hour actual-year EPW from ERA5 reanalysis, or a date range. Set "
+                       "actual-year EPW (8760 hours, 8784 in leap years) from ERA5 reanalysis, or a date range. Set "
                        "output_path to write the .epw file where the server runs (recommended for "
                        "a full year); otherwise EPW text is returned inline.",
         "inputSchema": {"type": "object", "properties": {

@@ -18,7 +18,8 @@ PYTHONPATH=src python3 examples/export_epw.py "San Jose, California" 2025
 # Wrote san-jose-california-2025.epw (8760 hours)
 ```
 
-A full year is 8760 hourly rows plus the 8 EPW header lines. You can
+A common year has 8760 hourly rows and a leap year has 8784, plus the 8 EPW header lines.
+The leap flag follows the presence of February 29 in the exported EPW dates. You can
 also request a shorter `start_date`/`end_date` range (e.g. a design
 week) — the `DATA PERIODS` header then covers just that range.
 

@@ -1,7 +1,11 @@
 """Regression checks for the archive request and actual-year EPW calendar."""
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from open_weather_mcp import client, tools
 
@@ -24,3 +28,49 @@ def test_actual_year_calendar(monkeypatch, year, hours, flag):
     assert result["header"][7].endswith(",1/1,12/31")
     rows = result["epw_text"].splitlines()[8:]
     assert sum(row.startswith(f"{year},2,29,") for row in rows) == hours - 8760
+
+
+@pytest.mark.parametrize("end, hours, flag", [
+    ("2024-02-28", 24, "No"),  # Feb 29 midnight labels Feb 28 hour 24.
+    ("2024-03-01", 72, "Yes"),
+])
+def test_partial_calendar(monkeypatch, end, hours, flag):
+    start = datetime(2024, 2, 28, tzinfo=timezone.utc)
+    stamps = [int(start.timestamp()) + i * 3600 for i in range(73)]
+    monkeypatch.setattr(client, "_get", lambda *_: {"timezone": "UTC", "hourly": {"time": stamps}})
+    result = tools.export_epw_weather({
+        "latitude": 0, "longitude": 0, "start_date": "2024-02-28", "end_date": end,
+    })
+    assert result["hourly_rows"] == hours
+    assert result["header"][4].split(",")[1] == flag
+    assert result["model"] == "era5"
+
+
+@pytest.mark.parametrize("handler, options", [
+    (tools.get_historical_weather, {}),
+    (tools.get_historical_weather, {"granularity": "hourly", "detail": "full"}),
+    (tools.get_simulation_weather, {}),
+    (tools.export_epw_weather, {}),
+])
+def test_archive_boundary_and_provenance(monkeypatch, handler, options):
+    def fake_get(url, params):
+        assert url == client.ARCHIVE_URL
+        assert params["models"] == "era5"
+        assert params["start_date"] == "1940-01-01"
+        return {"timezone": "UTC", "hourly": {"time": ["1940-01-01T01:00"]}}
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    result = handler({"latitude": 0, "longitude": 0, "start_date": "1940-01-01",
+                      "end_date": "1940-01-01", **options})
+    assert result["model"] == "era5"
+
+
+def test_forecast_does_not_claim_era5(monkeypatch):
+    def fake_get(url, params):
+        assert url == client.FORECAST_URL
+        assert "models" not in params
+        return {}
+
+    monkeypatch.setattr(client, "_get", fake_get)
+    result = tools.get_simulation_weather({"latitude": 0, "longitude": 0})
+    assert "model" not in result
