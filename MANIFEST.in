@@ -1,0 +1,3 @@
+include CHANGELOG.md README.zh-CN.md
+recursive-include docs/releases *.md
+recursive-include examples *.md *.py

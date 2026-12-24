@@ -2,6 +2,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
+[Changelog](CHANGELOG.md) · [Draft v0.2.0 release notes](docs/releases/v0.2.0.md)
+
 Open-source weather data MCP server for AI agents — current conditions,
 forecasts, historical climate data, and hourly weather in the variables a
 building energy model actually consumes.

@@ -12,7 +12,7 @@ from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 
-from . import operation
+from . import __version__, operation
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -20,7 +20,7 @@ ARCHIVE_MODEL = "era5"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 CLIMATE_URL = "https://climate-api.open-meteo.com/v1/climate"
 
-USER_AGENT = "open-weather-mcp/0.1.0 (+https://github.com/kirkzheng01/open-weather-mcp)"
+USER_AGENT = f"open-weather-mcp/{__version__} (+https://github.com/kirkzheng01/open-weather-mcp)"
 
 
 class OpenMeteoError(RuntimeError):
