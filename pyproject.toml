@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ dynamic = ["version"]
 description = "Open-source weather data MCP server for AI agents, built for building energy simulation"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Digital Energy Studio" }]
 keywords = ["mcp", "model-context-protocol", "weather", "open-meteo", "energy-simulation", "energyplus"]
 dependencies = ["tzdata; sys_platform == 'win32'"]

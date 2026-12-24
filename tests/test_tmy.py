@@ -132,6 +132,8 @@ def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
     assert len(lines) == 8 + 8760
     assert "TMY typical meteorological year" in lines[5]
     assert "source years Jan-Dec: 2022,2022" in lines[5]
+    assert result["attribution"] in lines[6]
+    assert "Copernicus" in lines[6] and "CC BY 4.0" in lines[6]
     assert len(lines[8].split(",")) == 35
 
 

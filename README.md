@@ -11,7 +11,7 @@ building energy model actually consumes.
 Useful for any agent that needs weather: HVAC sizing, load estimation,
 solar analysis, or just "do I need a jacket".
 
-- **Data**: [Open-Meteo](https://open-meteo.com) — free, no API key
+- **Data**: [Open-Meteo](https://open-meteo.com) — no key required for the rate-limited, non-commercial API
   (forecast, ERA5 archive from 1940, CMIP6 climate projections).
 - **Runtime**: Python 3.10+ and stdio. Windows installs include `tzdata`.
 - **Plain-language locations**: pass a place name (`"San Jose, California"`,
@@ -198,4 +198,27 @@ python3 -m pytest tests/
 
 ## License
 
-MIT. Weather data © Open-Meteo, CC BY 4.0.
+The [MIT license](LICENSE) covers this project's code. Keep its copyright
+and permission notice when redistributing copies or substantial portions.
+
+The server calls Open-Meteo's **non-commercial, rate-limited free API**.
+Review the [terms](https://open-meteo.com/en/terms) before deployment.
+Commercial API use requires a [commercial plan](https://open-meteo.com/en/pricing)
+and integration with customer endpoints and an API key, which this version lacks.
+
+[Open-Meteo API data](https://open-meteo.com/en/licence) is available under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which allows
+commercial reuse with attribution. When displaying results, link to
+[Open-Meteo](https://open-meteo.com/) next to the data. When sharing, retain
+the source credits, license link and modification notices, and describe
+further changes. Each tool returns an `attribution` string. Both EPW exports
+also carry it in `COMMENTS 2`. Summaries aggregate values, EPW conversion
+changes units and timestamps, and TMY files combine selected months.
+
+- Historical data and EPW files use [ECMWF ERA5](https://doi.org/10.24381/cds.adbb2d47).
+  Generated using Copernicus Climate Change Service information.
+- Place searches use [GeoNames](https://www.geonames.org/) via
+  [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api).
+- Credit [CMIP6](https://pcmdi.llnl.gov/CMIP6/TermsOfUse) and
+  [Open-Meteo](https://open-meteo.com/en/docs/climate-api) for projections.
+  Use the returned `models` field to identify and cite the models used.

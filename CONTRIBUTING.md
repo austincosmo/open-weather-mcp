@@ -11,8 +11,8 @@ PYTHONPATH=src python3 -m open_weather_mcp
 ```
 
 Run tests with `python3 -m pytest tests/` (tests mock the network where
-possible; a live Open-Meteo call is fine for manual checks — it is free
-and needs no key).
+possible. For live checks, follow the [Open-Meteo terms](https://open-meteo.com/en/terms)
+for the rate-limited, non-commercial free API).
 
 ## Guidelines
 

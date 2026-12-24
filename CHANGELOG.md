@@ -15,6 +15,8 @@
 
 ### Weather data and exports
 
+- Tool results include source and license credits in `attribution`. Both EPW
+  tools preserve them in `COMMENTS 2`. Climate projections identify `models`.
 - Historical requests explicitly select ERA5. Actual-year EPW exports
   preserve February 29 and mark leap days in the header. A complete leap
   year has 8,784 hours. TMY exports retain 8,760 hours.

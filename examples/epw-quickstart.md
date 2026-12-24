@@ -2,7 +2,9 @@
 
 `export_epw_weather` turns any location into an EPW weather file — the
 hourly format EnergyPlus, OpenStudio, DesignBuilder and IES-VE load —
-using ERA5 reanalysis from Open-Meteo. No weather station, no API key.
+using ERA5 reanalysis from Open-Meteo. The included keyless API is
+[rate-limited and for non-commercial use](https://open-meteo.com/en/terms).
+Keep the credits in the EPW header when sharing the file.
 
 ## 1. Generate the file
 
