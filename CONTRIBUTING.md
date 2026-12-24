@@ -4,7 +4,7 @@ Thanks for helping improve open-weather-mcp.
 
 ## Development
 
-No dependencies beyond Python 3.10+. Run the server directly:
+Use Python 3.10+ with system IANA time zone data or install `tzdata`. Run the server directly:
 
 ```bash
 PYTHONPATH=src python3 -m open_weather_mcp
@@ -16,7 +16,7 @@ and needs no key).
 
 ## Guidelines
 
-- Keep it zero-dependency: standard library only.
+- Use the standard library for runtime code. Windows needs the `tzdata` database.
 - Every tool accepts a place name (`location`) or coordinates
   (`latitude` + `longitude`).
 - Simulation-facing tools return SI units; human-facing tools may offer

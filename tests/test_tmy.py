@@ -155,9 +155,31 @@ def test_inconsistent_second_archive_year(monkeypatch, defect):
         second = hourly["time"][0].startswith("2022")
         if second and defect == "missing_column":
             del hourly["cloud_cover"]
-        return {"hourly": hourly, "utc_offset_seconds": 3600 if second and defect == "offset" else 0}
+        return {"hourly": hourly, "timezone": "Asia/Tokyo" if second and defect == "offset" else "UTC"}
 
     monkeypatch.setattr(tools.client, "archive", archive)
     with pytest.raises(ValueError, match="cloud_cover|offset"):
         tools.export_tmy_epw_weather({"latitude": 0, "longitude": 0,
                                       "start_year": 2021, "end_year": 2022})
+
+
+def test_istanbul_tmy_uses_one_offset_across_reform(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    years = iter([2016, 2017])
+
+    def archive(*args, **kwargs):
+        year = next(years)
+        hourly = synthetic_years({year: 0})
+        fixed = timezone(timedelta(hours=3))
+        hourly["time"] = [int(datetime.fromisoformat(t).replace(tzinfo=fixed).timestamp())
+                          for t in hourly["time"]]
+        return {"hourly": hourly, "timezone": "Europe/Istanbul"}
+
+    monkeypatch.setattr(tools.client, "archive", archive)
+    result = tools.export_tmy_epw_weather({"latitude": 41, "longitude": 29,
+                                           "start_year": 2016, "end_year": 2017})
+    assert result["hourly_rows"] == 8760
+    assert result["offset_year"] == 2017
+    assert result["utc_offset_seconds"] == 10800
+    assert result["header"][0].split(",")[8] == "3.0"

@@ -11,7 +11,7 @@ solar analysis, or just "do I need a jacket".
 
 - **Data**: [Open-Meteo](https://open-meteo.com) — free, no API key
   (forecast, ERA5 archive from 1940, CMIP6 climate projections).
-- **Zero dependencies**: pure Python 3.10+ standard library, stdio transport.
+- **Runtime**: Python 3.10+ and stdio. Windows installs include `tzdata`.
 - **Plain-language locations**: pass a place name (`"San Jose, California"`,
   `"Shanghai"`) or exact coordinates for a simulation site.
 - **Token-efficient by default**: `get_forecast`, `get_historical_weather`,
@@ -54,11 +54,15 @@ for each month is reported in the result and recorded in the file
 header. It is ERA5 grid-cell data, not a station TMY, so prefer a
 prescribed compliance weather file where your jurisdiction has one.
 
-## Historical hourly timestamps
+## Hourly simulation and archive timestamps
 
-Hourly history and historical simulation use ISO 8601 hour starts in local
+Hourly history and both simulation modes use ISO 8601 hour starts in local
 standard time (00:00–23:00). Both detail modes report `time_basis` and
 `utc_offset_seconds`. The offset is fixed for the requested start year.
+TMY uses the final record year's standard offset across all source years.
+If IANA rules are unavailable, install `tzdata` before running from source.
+Simulation forecasts request an extra day where possible. At the 16-day
+limit, unavailable trailing observations stay null.
 Temperature and wind are sampled at the label. Precipitation and radiation
 cover the following hour, so the upstream midnight total belongs to 23:00
 on the previous day. EPW keeps its end labels (1–24).

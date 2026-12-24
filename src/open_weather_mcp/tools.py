@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
 from . import client
@@ -107,7 +107,7 @@ def _loc(args: dict[str, Any]) -> tuple[float, float, str | None]:
 
 
 def _archive_window(
-    lat: float, lon: float, start: str, end: str, *, epw: bool,
+    lat: float, lon: float, start: str, end: str, *, epw: bool, offset_year: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, list], float, datetime, datetime]:
     """Fetch padded archive data and the requested local-standard midnight bounds."""
     start_day = date.fromisoformat(start)
@@ -119,10 +119,12 @@ def _archive_window(
     if start_day < archive_start:
         raise ValueError("ERA5 coverage starts on 1940-01-01.")
     fetch_start = max(start_day - timedelta(days=2), archive_start)
+    # Avoid asking for future padding when checking recent ERA5 availability.
+    today = datetime.now(timezone.utc).date()
+    fetch_end = max(end_day, min(end_day + timedelta(days=2), today))
     data = client.archive(
         lat, lon,
-        fetch_start.isoformat(),
-        (end_day + timedelta(days=2)).isoformat(),
+        fetch_start.isoformat(), fetch_end.isoformat(),
         hourly=",".join(BOUNDS if epw else SIMULATION_HOURLY), timezone="auto", timeformat="unixtime",
     )
     raw = data.get("hourly") or {}
@@ -131,17 +133,19 @@ def _archive_window(
     elif any(isinstance(t, (int, float)) and t % 60 for t in raw.get("time", [])):
         raise ValueError("Off-minute archive timestamp.")
     hourly, offset = hourly_to_local_standard(
-        raw, data.get("timezone"), start_day.year,
-        fallback_offset_hours=float(data.get("utc_offset_seconds") or 0) / 3600,
+        raw, data.get("timezone"), offset_year or start_day.year,
     )
     window_start = datetime(start_day.year, start_day.month, start_day.day)
     window_end = datetime(end_day.year, end_day.month, end_day.day) + timedelta(days=1)
     return data, hourly, offset, window_start, window_end
 
 
-def _archive_local_standard(lat: float, lon: float, start: str, end: str) -> tuple[dict[str, Any], dict[str, list], float]:
+def _archive_local_standard(
+    lat: float, lon: float, start: str, end: str, *, offset_year: int | None = None,
+) -> tuple[dict[str, Any], dict[str, list], float]:
     """EPW uses end labels, from 01:00 through the following midnight."""
-    data, hourly, offset, window_start, window_end = _archive_window(lat, lon, start, end, epw=True)
+    data, hourly, offset, window_start, window_end = _archive_window(
+        lat, lon, start, end, epw=True, offset_year=offset_year)
     keep = [
         i for i, stamp in enumerate(hourly.get("time") or [])
         if window_start < datetime.fromisoformat(stamp) <= window_end
@@ -164,6 +168,28 @@ _INTERVAL_VARS = {
 def _archive_hours(lat: float, lon: float, start: str, end: str) -> dict[str, Any]:
     """Align both kinds of measurement to local hour starts before grouping."""
     data, hourly, offset, begin, stop = _archive_window(lat, lon, start, end, epw=False)
+    return _align_hours(data, hourly, offset, begin, stop)
+
+
+def _simulation_forecast(lat: float, lon: float, days: int, past: int) -> dict[str, Any]:
+    """Use the provider's first civil date to anchor the local forecast window."""
+    data = client.forecast(
+        lat, lon, hourly=",".join(SIMULATION_HOURLY), timeformat="unixtime",
+        forecast_days=min(days + 1, 16), past_days=past, timezone="auto",
+    )
+    raw = data.get("hourly") or {}
+    times = raw.get("time") or []
+    if not times:
+        raise ValueError("No hourly forecast records.")
+    # The API starts at local midnight. Its offset identifies the calendar
+    # date only. Standard time comes from the zone database.
+    first = datetime.fromtimestamp(times[0] + data["utc_offset_seconds"], tz=timezone.utc)
+    begin = datetime(first.year, first.month, first.day)
+    hourly, offset = hourly_to_local_standard(raw, data.get("timezone"), begin.year)
+    return _align_hours(data, hourly, offset, begin, begin + timedelta(days=days + past))
+
+
+def _align_hours(data: dict, hourly: dict, offset: float, begin: datetime, stop: datetime) -> dict:
     hours = (stop - begin).days * 24
     # One extra slot supplies the last preceding-hour measurement. Index by
     # timestamp so a gap never shifts later measurements into an earlier hour.
@@ -174,10 +200,10 @@ def _archive_hours(lat: float, lon: float, start: str, end: str) -> dict[str, An
         if begin <= moment <= stop:
             slot = (moment - begin) // timedelta(hours=1)
             if moment.minute or moment.second or moment.microsecond or indices[slot] is not None:
-                raise ValueError(f"Duplicate or off-hour archive timestamp: {stamp}")
+                raise ValueError(f"Duplicate or off-hour weather timestamp: {stamp}")
             indices[slot] = i
     if not any(i is not None for i in indices):
-        raise ValueError("No hourly archive records in the requested date range.")
+        raise ValueError("No hourly weather records in the requested date range.")
     aligned: dict[str, list] = {"time": [(begin + timedelta(hours=h)).isoformat(timespec="minutes")
                         for h in range(hours)]}
     for name, values in hourly.items():
@@ -304,9 +330,7 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         source = "Open-Meteo archive (ERA5 reanalysis)"
     else:
         days = max(1, min(16, int(args.get("days", 7))))
-        data = client.forecast(lat, lon, hourly=",".join(SIMULATION_HOURLY),
-                               forecast_days=days, past_days=int(args.get("past_days", 0)),
-                               timezone="auto")
+        data = _simulation_forecast(lat, lon, days, int(args.get("past_days", 0)))
         source = "Open-Meteo forecast"
     hourly = data.get("hourly") or {}
     # Degree-days from hourly temperature: a quick sanity metric for HVAC sizing.
@@ -349,8 +373,8 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         result["note"] += " Incomplete temperature coverage. Degree-days use valid hours only."
     if historical:
         result["model"] = client.ARCHIVE_MODEL
-        result["time_basis"] = data["time_basis"]
-        result["utc_offset_seconds"] = data["utc_offset_seconds"]
+    result["time_basis"] = data["time_basis"]
+    result["utc_offset_seconds"] = data["utc_offset_seconds"]
     if _detail(args) == "full":
         result["hourly"] = hourly
     else:
@@ -424,6 +448,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     for each month is returned and recorded in the EPW header.
     """
     import calendar
+
     lat, lon, name = _loc(args)
     end_year = int(args.get("end_year") or date.today().year - 1)
     start_year = int(args.get("start_year") or end_year - 9)
@@ -453,7 +478,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     offset = 0.0
     for year in range(start_year, end_year + 1):
         data, year_hourly, year_offset = _archive_local_standard(
-            lat, lon, f"{year}-01-01", f"{year}-12-31")
+            lat, lon, f"{year}-01-01", f"{year}-12-31", offset_year=end_year)
         if meta and (year_offset != offset or any(
             data.get(k) != meta.get(k) for k in ("latitude", "longitude", "elevation", "timezone")
         )):
@@ -485,6 +510,8 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         "format": "EPW (EnergyPlus Weather), TMY typical year",
         "resolved_location": name,
         "quality": quality_report(typical),
+        "utc_offset_seconds": int(offset * 3600),
+        "offset_year": end_year,
         "record_years": [start_year, end_year],
         "reference_year": reference_year,
         "selected_months": [

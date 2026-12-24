@@ -32,7 +32,7 @@ def day(monkeypatch):
     hourly = {k: [10.0] * 24 for k in tools.SIMULATION_HOURLY}
     hourly["surface_pressure"] = [1013.0] * 24
     hourly["time"] = [f"2023-01-01T{h:02d}:00" for h in range(1, 24)] + ["2023-01-02T00:00"]
-    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: {"hourly": hourly})
+    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: {"timezone": "UTC", "hourly": hourly})
     return hourly
 
 

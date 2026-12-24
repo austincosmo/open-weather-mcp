@@ -101,7 +101,42 @@ def test_partial_totals_mark_missing_values():
 
 @pytest.mark.parametrize("bad", ["2025-01-01T00:00", "2025-01-01T01:30"])
 def test_bad_hour_cannot_overwrite_another_slot(monkeypatch, bad):
-    data = {"hourly": {"time": ["2025-01-01T00:00", bad], "temperature_2m": [10, 20]}}
+    data = {"timezone": "UTC", "hourly": {"time": ["2025-01-01T00:00", bad], "temperature_2m": [10, 20]}}
     monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: data)
     with pytest.raises(ValueError, match="timestamp"):
         tools._archive_hours(0, 0, "2025-01-01", "2025-01-01")
+
+
+def test_simulation_forecast_summer_midnight(monkeypatch):
+    start = int(datetime(2025, 7, 1, 7, tzinfo=timezone.utc).timestamp())
+
+    def forecast(lat, lon, **params):
+        assert params["forecast_days"] == 2
+        assert params["timeformat"] == "unixtime"
+        return {"timezone": "America/Los_Angeles", "utc_offset_seconds": -25200,
+                "hourly": {"time": [start + h * 3600 for h in range(48)],
+                           "temperature_2m": list(range(48)),
+                           "precipitation": [0] * 25 + [5] + [0] * 22}}
+
+    monkeypatch.setattr(tools.client, "forecast", forecast)
+    result = tools.get_simulation_weather({"latitude": 37, "longitude": -122, "days": 1})
+    assert result["utc_offset_seconds"] == -28800
+    row, = result["daily_summary"]
+    assert row["period"] == "2025-07-01"
+    assert row["temperature_2m"]["min"] == 1
+    assert row["precipitation"]["sum"] == 5
+
+
+def test_recent_archive_padding_stops_today(monkeypatch):
+    from datetime import timedelta
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+
+    def archive(lat, lon, start, end, **kwargs):
+        assert end == today.isoformat()
+        return {"timezone": "UTC", "hourly": {"time": [yesterday.isoformat() + "T00:00"],
+                                              "temperature_2m": [10]}}
+
+    monkeypatch.setattr(tools.client, "archive", archive)
+    tools._archive_hours(0, 0, yesterday.isoformat(), yesterday.isoformat())
