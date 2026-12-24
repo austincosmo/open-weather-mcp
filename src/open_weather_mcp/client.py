@@ -5,6 +5,7 @@ Data: https://open-meteo.com — CC BY 4.0.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -82,8 +83,38 @@ def _get(url: str, params: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def geocode(name: str, count: int = 5, language: str = "en") -> dict[str, Any]:
-    return _get(GEOCODING_URL, {"name": name, "count": count, "language": language, "format": "json"})
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f]")
+
+
+def geocode(name: str, count: int = 5, language: str | None = None) -> dict[str, Any]:
+    name = name.strip()
+    # Open-Meteo uses language for matching as well as for result labels.
+    if language is None:
+        language = "zh" if _HAN.search(name) else "en"
+    params = {"count": count, "language": language, "format": "json"}
+    if language != "zh":
+        return _get(GEOCODING_URL, {**params, "name": name})
+
+    # Preserve an explicit country qualifier as a provider-side filter.
+    countries = ("中国", "中國")
+    city, _, country = name.replace("，", ",").rpartition(",")
+    if country.strip() in countries and city.strip():
+        name = city.strip()
+        params["countryCode"] = "CN"
+    elif name.startswith(countries) and len(name) > 2:
+        name = name[2:].strip().removeprefix(",").removeprefix("，").strip()
+        params["countryCode"] = "CN"
+    if name in ("臺北", "臺北市"):
+        name = name.replace("臺", "台")
+    if len(name) >= 2 and all(_HAN.fullmatch(c) for c in name):
+        # 上海市 can match an unrelated place before 上海. Some cities
+        # (e.g. 台北市) are instead indexed only with the suffix.
+        short = name[:-1] if len(name) > 2 and name.endswith("市") else name
+        data = _get(GEOCODING_URL, {**params, "name": short})
+        if data.get("results") or (short == name and name.endswith("市")):
+            return data
+        name = short + "市"
+    return _get(GEOCODING_URL, {**params, "name": name})
 
 
 def resolve_location(location: str | None, latitude: float | None, longitude: float | None) -> tuple[float, float, str | None]:
