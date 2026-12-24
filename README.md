@@ -54,6 +54,20 @@ for each month is reported in the result and recorded in the file
 header. It is ERA5 grid-cell data, not a station TMY, so prefer a
 prescribed compliance weather file where your jurisdiction has one.
 
+## Historical hourly timestamps
+
+Hourly history and historical simulation use ISO 8601 hour starts in local
+standard time (00:00–23:00). Both detail modes report `time_basis` and
+`utc_offset_seconds`. The offset is fixed for the requested start year.
+Temperature and wind are sampled at the label. Precipitation and radiation
+cover the following hour, so the upstream midnight total belongs to 23:00
+on the previous day. EPW keeps its end labels (1–24).
+
+Missing hours stay null in full results. Summary statistics use available
+samples and include a per-variable `missing` count when incomplete. A partial
+precipitation sum covers observed hours only. Wind direction uses a circular
+mean in degrees, or null when the directions cancel.
+
 ## Weather data checks
 
 Both EPW tools require consecutive hourly timestamps and aligned source columns.

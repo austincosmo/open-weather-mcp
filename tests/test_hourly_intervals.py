@@ -33,3 +33,75 @@ def test_wind_wraparound():
     row, = tools._aggregate({"time": ["2025-01-01T01:00", "2025-01-01T02:00"],
                              "wind_direction_10m": [359, 1]}, 10)
     assert row["wind_direction_10m"]["mean"] == 0
+
+
+@pytest.mark.parametrize("handler", [tools.get_historical_weather, tools.get_simulation_weather])
+@pytest.mark.parametrize("days", [1, 63])
+def test_precipitation_and_solar_follow_interval_across_month(monkeypatch, handler, days):
+    start = int(datetime(2025, 1, 31, tzinfo=timezone.utc).timestamp())
+    n = days * 24
+    # The two midnight values close Jan 30 (outside the request) and Jan 31.
+    pulse = [0] * (n + 1)
+    pulse[0], pulse[24] = 9, 4
+    data = {"timezone": "UTC", "hourly": {
+        "time": [start + h * 3600 for h in range(n + 1)],
+        "temperature_2m": pulse, "precipitation": pulse, "shortwave_radiation": pulse,
+    }}
+
+    def archive(lat, lon, first, last, **params):
+        assert first < "2025-01-31" and last > args["end_date"]
+        assert params["timeformat"] == "unixtime"
+        return data
+
+    monkeypatch.setattr(tools.client, "archive", archive)
+    args = {"latitude": 0, "longitude": 0, "granularity": "hourly",
+            "start_date": "2025-01-31", "end_date": "2025-01-31" if days == 1 else "2025-04-03"}
+    result = handler(args)
+    assert result["hourly_units"]["time"] == "iso8601"
+    assert result["time_basis"].endswith("hour start")
+    assert result["utc_offset_seconds"] == 0
+    assert result["hourly_rows"] == n
+    rows = result["daily_summary" if days == 1 else "monthly_summary"]
+    assert rows[0]["period"] == ("2025-01-31" if days == 1 else "2025-01")
+    assert rows[0]["temperature_2m"]["max"] == 9
+    assert rows[0]["precipitation"]["sum"] == 4
+    assert rows[0]["shortwave_radiation"]["max"] == 4
+    if days > 1:
+        assert rows[1]["precipitation"]["sum"] == 0
+        assert rows[1]["temperature_2m"]["max"] == 4
+
+
+def test_gap_never_shifts_following_readings(monkeypatch):
+    data = {"timezone": "Asia/Kathmandu", "hourly": {
+        "time": ["2025-01-01T00:00", "2025-01-01T02:00"],
+        "temperature_2m": [10, 12], "precipitation": [5, 7],
+    }}
+    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: data)
+    result = tools.get_simulation_weather({"latitude": 27, "longitude": 85, "detail": "full",
+                                           "start_date": "2025-01-01", "end_date": "2025-01-01"})
+    assert result["utc_offset_seconds"] == 20700
+    assert result["hourly"]["temperature_2m"][:3] == [10, None, 12]
+    assert result["hourly"]["precipitation"][:3] == [None, 7, None]
+    assert result["temperature_coverage"]["valid_hours"] == 2
+
+
+def test_opposing_directions_have_no_mean():
+    row, = tools._aggregate({"time": ["2025-01-01T01:00", "2025-01-01T02:00"],
+                             "wind_direction_10m": [90, 270]}, 10)
+    assert row["wind_direction_10m"]["mean"] is None
+
+
+def test_partial_totals_mark_missing_values():
+    row, = tools._aggregate({"time": ["2025-01-01T01:00", "2025-01-01T02:00"],
+                             "precipitation": [2, None], "cloud_cover": [None, None]}, 10)
+    assert row["precipitation"]["missing"] == 1
+    assert row["precipitation"]["sum"] == 2
+    assert row["cloud_cover"] == {"missing": 2}
+
+
+@pytest.mark.parametrize("bad", ["2025-01-01T00:00", "2025-01-01T01:30"])
+def test_bad_hour_cannot_overwrite_another_slot(monkeypatch, bad):
+    data = {"hourly": {"time": ["2025-01-01T00:00", bad], "temperature_2m": [10, 20]}}
+    monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: data)
+    with pytest.raises(ValueError, match="timestamp"):
+        tools._archive_hours(0, 0, "2025-01-01", "2025-01-01")

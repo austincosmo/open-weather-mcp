@@ -30,7 +30,7 @@ def test_simulation_weather_degree_days(monkeypatch):
     fake = {
         "latitude": 37.33, "longitude": -121.89, "timezone": "America/Los_Angeles",
         "elevation": 26.0, "hourly_units": {"temperature_2m": "°C"},
-        "hourly": {"time": ["2026-01-01T00:00"] * 24, "temperature_2m": [8.0] * 24},
+        "hourly": {"time": [f"2026-01-01T{h:02d}:00" for h in range(24)], "temperature_2m": [8.0] * 24},
     }
     monkeypatch.setattr(tools.client, "archive", lambda *a, **k: fake)
     out = tools.get_simulation_weather({

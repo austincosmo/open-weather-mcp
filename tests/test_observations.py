@@ -75,6 +75,7 @@ def test_partial_coverage_and_epw_codes(day):
 
 @pytest.mark.parametrize("valid", [0, 12, 24])
 def test_temperature_coverage(day, valid):
+    day["time"] = [f"2023-01-01T{h:02d}:00" for h in range(24)]
     day["temperature_2m"] = [8] * valid + [None] * (24 - valid)
     result = tools.get_simulation_weather(ARGS)
     assert result["temperature_coverage"] == {
