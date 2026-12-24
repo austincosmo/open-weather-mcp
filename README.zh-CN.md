@@ -16,6 +16,10 @@
 - **单位**：`get_current_weather` 与 `get_forecast` 支持
   `units: "imperial"`（°F、mph、inch），默认公制；建筑模拟相关工具
   始终使用 SI 单位。
+- **默认省 token**：`get_forecast`、`get_historical_weather`、
+  `get_simulation_weather` 与 `get_climate_projection` 默认返回紧凑聚合
+  （`detail: "summary"`，按天、长区间按月），而非原始逐时数组；
+  需要原始序列时传 `detail: "full"`。
 
 ## 工具
 
@@ -51,7 +55,7 @@ EPW。每个月选中的来源年份会出现在返回结果中，也会写进�
 ## 安装
 
 ```bash
-pip install git+https://github.com/austincosmo/open-weather-mcp.git
+pip install git+https://github.com/kirkzheng01/open-weather-mcp.git
 # 或从克隆的仓库安装：
 pip install .
 ```
@@ -97,6 +101,8 @@ Claude Desktop / Cursor / 其他 stdio 客户端：
   加载，包括实际年份与 TMY 的区别说明。
 - [`examples/export_epw.py`](examples/export_epw.py)——同样的导出功能
   写成普通脚本，无需 MCP 客户端。
+- [`examples/export_tmy.py`](examples/export_tmy.py)——TMY 典型年 EPW
+  导出脚本，会打印每个月选中的来源年份。
 
 ## 开发
 

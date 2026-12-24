@@ -28,6 +28,58 @@ SIMULATION_HOURLY = [
 ]
 
 
+DETAIL_PROP = {
+    "type": "string", "enum": ["summary", "full"],
+    "description": "Output size (default 'summary'): compact aggregates that "
+                   "keep agent token cost low. Use 'full' for the raw hourly/"
+                   "daily series.",
+}
+
+# Variables whose mean is meaningless (codes / flags): min/max only.
+_CODE_VARS = ("weather_code", "is_day")
+
+
+def _detail(args: dict[str, Any]) -> str:
+    detail = args.get("detail", "summary")
+    if detail not in ("summary", "full"):
+        raise ValueError(f"detail must be 'summary' or 'full', got {detail!r}.")
+    return detail
+
+
+def _aggregate(series: dict[str, Any], key_len: int) -> list[dict[str, Any]]:
+    """Collapse a time series into per-period min/max/mean rows.
+
+    ``key_len`` 10 groups hourly rows by day (YYYY-MM-DD), 7 groups daily
+    rows by month (YYYY-MM). Precipitation also gets a period sum, since
+    a mean hourly rate hides the total an agent usually wants.
+    """
+    times = series.get("time") or []
+    variables = [k for k in series if k != "time"]
+    periods: dict[str, dict[str, list[float]]] = {}
+    for i, stamp in enumerate(times):
+        bucket = periods.setdefault(str(stamp)[:key_len], {})
+        for var in variables:
+            values = series.get(var) or []
+            value = values[i] if i < len(values) else None
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                bucket.setdefault(var, []).append(float(value))
+    rows: list[dict[str, Any]] = []
+    for period in sorted(periods):
+        row: dict[str, Any] = {"period": period}
+        for var in variables:
+            values = periods[period].get(var)
+            if not values:
+                continue
+            stats: dict[str, Any] = {"min": min(values), "max": max(values)}
+            if var not in _CODE_VARS:
+                stats["mean"] = round(sum(values) / len(values), 2)
+            if var.startswith("precipitation"):
+                stats["sum"] = round(sum(values), 2)
+            row[var] = stats
+        rows.append(row)
+    return rows
+
+
 def _loc(args: dict[str, Any]) -> tuple[float, float, str | None]:
     return client.resolve_location(args.get("location"), args.get("latitude"), args.get("longitude"))
 
@@ -64,27 +116,63 @@ def get_current_weather(args: dict[str, Any]) -> dict[str, Any]:
 def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
     lat, lon, name = _loc(args)
     days = max(1, min(16, int(args.get("days", 7))))
-    data = client.forecast(
-        lat, lon,
-        hourly="temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,shortwave_radiation",
-        daily="weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
-        forecast_days=days,
-        timezone="auto",
+    detail = _detail(args)
+    params: dict[str, Any] = {
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
+        "forecast_days": days,
+        "timezone": "auto",
         **_unit_params(args),
-    )
+    }
+    if detail == "full":
+        params["hourly"] = ("temperature_2m,relative_humidity_2m,precipitation_probability,"
+                            "precipitation,weather_code,wind_speed_10m,shortwave_radiation")
+    data = client.forecast(lat, lon, **params)
+    if detail == "summary":
+        return _with_place({
+            "detail": "summary",
+            **{k: data.get(k) for k in ("latitude", "longitude", "timezone", "daily_units", "daily")},
+            "note": "Daily summary only; pass detail='full' for the hourly series.",
+        }, name)
     return _with_place({k: data.get(k) for k in ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")}, name)
 
 
 def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
     lat, lon, name = _loc(args)
     granularity = args.get("granularity", "daily")
+    detail = _detail(args)
     if granularity == "hourly":
         params = {"hourly": ",".join(SIMULATION_HOURLY)}
     else:
         params = {"daily": "temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum"}
     data = client.archive(lat, lon, args["start_date"], args["end_date"], timezone="auto", **params)
-    keys = ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")
-    return _with_place({k: data.get(k) for k in keys if k in data}, name)
+    if detail == "full":
+        keys = ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")
+        return _with_place({k: data.get(k) for k in keys if k in data}, name)
+    base = {k: data.get(k) for k in ("latitude", "longitude", "timezone")}
+    if granularity == "hourly":
+        hourly = data.get("hourly") or {}
+        rows = len(hourly.get("time") or [])
+        # Beyond ~2 months even per-day rows are token-heavy: go monthly.
+        key, label = (7, "monthly_summary") if rows > 62 * 24 else (10, "daily_summary")
+        return _with_place({
+            "detail": "summary", **base, "hourly_units": data.get("hourly_units"),
+            "hourly_rows": rows,
+            label: _aggregate(hourly, key),
+            "note": f"Per-{'month' if key == 7 else 'day'} min/max/mean of the hourly series; "
+                    "pass detail='full' for raw hourly rows.",
+        }, name)
+    daily = data.get("daily") or {}
+    if len(daily.get("time") or []) <= 62:
+        return _with_place({
+            "detail": "summary", **base,
+            "daily_units": data.get("daily_units"), "daily": daily,
+        }, name)
+    return _with_place({
+        "detail": "summary", **base, "daily_units": data.get("daily_units"),
+        "daily_rows": len(daily.get("time") or []),
+        "monthly_summary": _aggregate(daily, 7),
+        "note": "Per-month min/max/mean of the daily series; pass detail='full' for raw daily rows.",
+    }, name)
 
 
 def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
@@ -119,15 +207,30 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
             "temperature_min_c": min(temps), "temperature_max_c": max(temps),
             "temperature_mean_c": round(sum(temps) / len(temps), 2),
         }
-    return _with_place({
+    result: dict[str, Any] = {
         "source": source,
         "latitude": data.get("latitude"), "longitude": data.get("longitude"),
         "timezone": data.get("timezone"), "elevation_m": data.get("elevation"),
-        "hourly_units": data.get("hourly_units"), "hourly": hourly,
+        "hourly_units": data.get("hourly_units"),
         "degree_days": degree_days,
         "note": "Variables map to EnergyPlus weather inputs (dry-bulb, humidity, wind, solar, pressure). "
                 "For a full EPW file, pair this with a typical-year dataset.",
-    }, name)
+    }
+    if _detail(args) == "full":
+        result["hourly"] = hourly
+    else:
+        rows = len(hourly.get("time") or [])
+        # Beyond ~2 months even per-day rows are token-heavy: go monthly,
+        # so a full-year summary stays a dozen rows, not 365.
+        key, label = (7, "monthly_summary") if rows > 62 * 24 else (10, "daily_summary")
+        result["detail"] = "summary"
+        result["hourly_rows"] = rows
+        result[label] = _aggregate(hourly, key)
+        result["note"] += (f" Summary mode: per-{'month' if key == 7 else 'day'} "
+                           "min/max/mean only; pass detail='full' for the raw "
+                           "hourly series, or use export_epw_weather to write "
+                           "an EPW file directly.")
+    return _with_place(result, name)
 
 
 def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
@@ -275,8 +378,19 @@ def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
         daily="temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_mean,shortwave_radiation_sum",
         timezone="auto",
     )
-    keys = ("latitude", "longitude", "timezone", "daily_units", "daily")
-    return _with_place({k: data.get(k) for k in keys if k in data}, name)
+    if _detail(args) == "full":
+        keys = ("latitude", "longitude", "timezone", "daily_units", "daily")
+        return _with_place({k: data.get(k) for k in keys if k in data}, name)
+    daily = data.get("daily") or {}
+    base = {k: data.get(k) for k in ("latitude", "longitude", "timezone", "daily_units")}
+    if len(daily.get("time") or []) <= 62:
+        return _with_place({"detail": "summary", **base, "daily": daily}, name)
+    return _with_place({
+        "detail": "summary", **base,
+        "daily_rows": len(daily.get("time") or []),
+        "monthly_summary": _aggregate(daily, 7),
+        "note": "Per-month min/max/mean of the daily series; pass detail='full' for raw daily rows.",
+    }, name)
 
 
 TOOLS: list[dict[str, Any]] = [
@@ -298,22 +412,24 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_forecast",
-        "description": "Hourly + daily forecast for the next 1-16 days, including solar radiation.",
+        "description": "Forecast for the next 1-16 days, including solar radiation. Daily summary by default; detail='full' adds the hourly series.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "days": {"type": "integer", "description": "Forecast days, 1-16 (default 7)."},
             "units": {"type": "string", "enum": ["metric", "imperial"], "description": "Unit system (default metric)."},
+            "detail": DETAIL_PROP,
         }},
         "handler": get_forecast,
     },
     {
         "name": "get_historical_weather",
-        "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly.",
+        "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly. Compact summary by default (per-day aggregates for hourly, per-month for long daily ranges); detail='full' returns raw rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
             "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
             "granularity": {"type": "string", "enum": ["daily", "hourly"], "description": "Default 'daily'."},
+            "detail": DETAIL_PROP,
         }, "required": ["start_date", "end_date"]},
         "handler": get_historical_weather,
     },
@@ -322,7 +438,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Hourly weather in building-energy-simulation variables (dry-bulb temperature, relative humidity, "
                        "dew point, wind speed/direction, surface pressure, global/direct/diffuse solar radiation, "
                        "precipitation, cloud cover) plus heating/cooling degree-days. Use for EnergyPlus/OpenStudio "
-                       "workflows, HVAC sizing, and load estimation. Give start_date/end_date for historical "
+                       "workflows, HVAC sizing, and load estimation. Compact per-day summary plus degree-days by "
+                       "default; detail='full' returns the raw hourly series. Give start_date/end_date for historical "
                        "(ERA5) data, or days for a forecast.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
@@ -332,6 +449,7 @@ TOOLS: list[dict[str, Any]] = [
             "past_days": {"type": "integer", "description": "Include this many past days in forecast mode (0-92)."},
             "heating_base_c": {"type": "number", "description": "Heating degree-day base °C (default 18)."},
             "cooling_base_c": {"type": "number", "description": "Cooling degree-day base °C (default 24)."},
+            "detail": DETAIL_PROP,
         }},
         "handler": get_simulation_weather,
     },
@@ -372,12 +490,13 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_climate_projection",
-        "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis.",
+        "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis. Per-month summary for long ranges by default; detail='full' returns raw daily rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_date": {"type": "string", "description": "Start date YYYY-MM-DD."},
             "end_date": {"type": "string", "description": "End date YYYY-MM-DD."},
             "models": {"type": "string", "description": "Climate model, e.g. EC_Earth3P_HR (default), MPI_ESM1_2_XR, CMCC_CM2_VHR4."},
+            "detail": DETAIL_PROP,
         }, "required": ["start_date", "end_date"]},
         "handler": get_climate_projection,
     },

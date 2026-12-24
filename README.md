@@ -14,6 +14,10 @@ solar analysis, or just "do I need a jacket".
 - **Zero dependencies**: pure Python 3.10+ standard library, stdio transport.
 - **Plain-language locations**: pass a place name (`"San Jose, California"`,
   `"Shanghai"`) or exact coordinates for a simulation site.
+- **Token-efficient by default**: `get_forecast`, `get_historical_weather`,
+  `get_simulation_weather` and `get_climate_projection` return compact
+  aggregates (`detail: "summary"` — per-day, or per-month for long ranges)
+  instead of raw hourly arrays; pass `detail: "full"` for the raw series.
 
 ## Tools
 
@@ -53,7 +57,7 @@ prescribed compliance weather file where your jurisdiction has one.
 ## Install
 
 ```bash
-pip install git+https://github.com/austincosmo/open-weather-mcp.git
+pip install git+https://github.com/kirkzheng01/open-weather-mcp.git
 # or, from a clone:
 pip install .
 ```
@@ -99,6 +103,8 @@ Then ask your agent things like:
   including actual-year vs. TMY guidance.
 - [`examples/export_epw.py`](examples/export_epw.py) — the same export as a
   plain script, no MCP client needed.
+- [`examples/export_tmy.py`](examples/export_tmy.py) — TMY typical-year
+  EPW as a plain script, printing the source year chosen for each month.
 
 ## Development
 
