@@ -5,9 +5,14 @@ Data: https://open-meteo.com — CC BY 4.0.
 from __future__ import annotations
 
 import json
+import time
 import urllib.parse
 import urllib.request
+from http.client import HTTPException
 from typing import Any
+from urllib.error import HTTPError, URLError
+
+from . import operation
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -22,17 +27,58 @@ class OpenMeteoError(RuntimeError):
     pass
 
 
+def _reason(data: Any) -> str:
+    reason = data.get("reason") if isinstance(data, dict) else None
+    return " ".join(reason.split())[:300] if isinstance(reason, str) else ""
+
+
+def _http_error(exc: HTTPError) -> OpenMeteoError:
+    try:
+        with exc:
+            reason = _reason(json.loads(exc.read(8192)))
+    except (ValueError, RecursionError, OSError, HTTPException):
+        reason = ""
+    status = f"Open-Meteo HTTP {exc.code}"
+    if exc.code == 429:
+        status += " (rate limited)"
+        delay = exc.headers.get("Retry-After") if exc.headers else None
+        if delay and delay.isdecimal() and len(delay) <= 8:
+            status += f". Retry after {delay} seconds"
+    return OpenMeteoError(f"{status}: {reason}" if reason else status)
+
+
 def _get(url: str, params: dict[str, Any]) -> dict[str, Any]:
     clean = {k: v for k, v in params.items() if v is not None}
     query = urllib.parse.urlencode(clean, doseq=True)
     req = urllib.request.Request(f"{url}?{query}", headers={"User-Agent": USER_AGENT})
+    # Retry a transient GET once. Never replay a tool or filesystem operation.
+    for attempt in range(2):
+        operation.checkpoint()
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                body = resp.read()
+            break
+        except HTTPError as exc:
+            error = _http_error(exc)
+            if attempt or exc.code not in (502, 503, 504):
+                raise error from exc
+        except (OSError, HTTPException) as exc:
+            cause = exc.reason if isinstance(exc, URLError) else exc
+            if not isinstance(cause, (TimeoutError, ConnectionError)):
+                raise OpenMeteoError("Open-Meteo connection failed.") from exc
+            if attempt:
+                message = "timed out" if isinstance(cause, TimeoutError) else "connection failed"
+                raise OpenMeteoError(f"Open-Meteo request {message}.") from exc
+        time.sleep(0.25)
+    operation.checkpoint()
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except Exception as exc:  # network / HTTP / JSON
-        raise OpenMeteoError(f"Open-Meteo request failed: {exc}") from exc
-    if isinstance(data, dict) and data.get("error"):
-        raise OpenMeteoError(str(data.get("reason", "Open-Meteo returned an error")))
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise OpenMeteoError("Open-Meteo returned invalid JSON.") from exc
+    if not isinstance(data, dict):
+        raise OpenMeteoError("Expected an Open-Meteo response object.")
+    if data.get("error"):
+        raise OpenMeteoError(_reason(data) or "Open-Meteo returned an error.")
     return data
 
 

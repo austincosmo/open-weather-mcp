@@ -133,6 +133,23 @@ Claude Desktop / Cursor / 其他 stdio 客户端：
 - "比较过去五年芝加哥和西雅图 1 月的采暖度日数。"
 - "为南京导出 2024 年的 EPW 文件，用于 EnergyPlus 模拟。"
 
+## MCP 会话与错误恢复
+
+stdio 每行接收一条 UTF-8 JSON-RPC 消息，含换行符上限为 1 MiB。
+支持 `2025-11-25`、`2025-06-18` 和 `2024-11-05`。其他版本会收到
+`2025-11-25` 作为协商建议。客户端完成 `initialize` 并发送
+`notifications/initialized` 后即可列出或调用工具。随时可以发送 ping。
+格式错误会收到 JSON-RPC 错误，会话继续运行。工具执行失败通过 `isError` 返回。
+
+每个连接最多同时接受 8 个未完成的工具调用，串行执行。ping 和工具列表可以先返回。
+在调用参数中提供 `_meta.progressToken` 可接收 TMY 进度。
+发送带 `params.requestId` 的 `notifications/cancelled` 可取消排队或运行中的调用。
+取消为协作式，可能需要等待当前 HTTP 读取结束，已经发布的文件不会回滚。
+
+超时、连接重置或 HTTP 502/503/504 时，单次 GET 最多重试一次。
+HTTP 429 返回限流提示，不自动重试。错误消息尽量保留限长的 Open-Meteo 原因。
+文件写入不会自动重试。
+
 ## 示例
 
 - [`examples/epw-quickstart.md`](examples/epw-quickstart.md)（英文）——

@@ -157,6 +157,27 @@ Then ask your agent things like:
 - "Compare January heating degree-days in Chicago vs. Seattle over the
   last five years."
 
+## MCP sessions and recovery
+
+The stdio server accepts one UTF-8 JSON-RPC message per line (up to 1 MiB
+including the newline). It negotiates `2025-11-25`, `2025-06-18` and
+`2024-11-05`, offering `2025-11-25` for other versions. Clients must finish
+`initialize` and send `notifications/initialized` before listing or calling
+tools. Ping remains available throughout. A malformed line returns a JSON-RPC
+error and the session continues. Tool execution failures use `isError`.
+
+Tools run serially with up to eight outstanding calls per connection.
+Requests can finish out of order relative to ping and list responses.
+For TMY progress, include `_meta.progressToken` in the call parameters.
+Send `notifications/cancelled` with `params.requestId` to cancel a queued
+or running call. Cancellation is cooperative. An active HTTP read may finish
+before cancellation takes effect, and published files are not rolled back.
+
+The client retries an individual GET once on timeouts, connection failures
+such as resets, or HTTP 502/503/504. HTTP 429 returns rate-limit guidance
+without an automatic retry. Error messages include a bounded Open-Meteo
+reason when available. File publication is never retried automatically.
+
 ## Examples
 
 - [`examples/epw-quickstart.md`](examples/epw-quickstart.md) — generate an
