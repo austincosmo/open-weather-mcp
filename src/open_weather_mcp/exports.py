@@ -3,11 +3,17 @@ from __future__ import annotations
 
 import ntpath
 import os
+import re
 import tempfile
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from . import operation
+
+
+def location_slug(location: str) -> str:
+    """Keep Unicode letters and digits in auto-generated example filenames."""
+    return re.sub(r"[\W_]+", "-", location.lower()).strip("-") or "weather"
 
 
 def _reserved(name: str) -> bool:

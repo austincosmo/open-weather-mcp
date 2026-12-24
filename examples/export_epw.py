@@ -12,12 +12,12 @@ matters and how to load the file in each simulator.
 """
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from open_weather_mcp.exports import location_slug  # noqa: E402
 from open_weather_mcp.tools import export_epw_weather  # noqa: E402
 
 
@@ -29,8 +29,7 @@ def main(argv: list[str]) -> int:
     if len(argv) == 4:
         output = argv[3]
     else:
-        slug = re.sub(r"[^a-z0-9]+", "-", location.lower()).strip("-")
-        output = f"{slug}-{year}.epw"
+        output = f"{location_slug(location)}-{year}.epw"
     result = export_epw_weather(
         {"location": location, "year": year, "output_path": output}
     )

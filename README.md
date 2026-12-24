@@ -101,6 +101,19 @@ the same site metadata and standard offset.
 Simulation degree-days use valid temperatures only. Compare
 `temperature_coverage.valid_hours` with `expected_hours` before using totals.
 
+## Chinese locations and filenames
+
+For names containing Han characters, the default search language is `zh`.
+Other queries default to `en`. Set `language` in `geocode_location` to override
+this choice. Try `上海`, `上海市`, `中国上海` or `上海，中国`. Chinese city
+searches try the short name first and can retry with 市 after an empty
+result. Automatic lookup uses the first match. For ambiguous names, inspect
+`geocode_location` results and pass the intended coordinates.
+
+The example scripts keep Chinese characters in generated names, such as
+`上海-2024.epw` and `深圳-tmy.epw`. MCP calls still require `output_path`
+to save a file.
+
 ## EPW export settings
 
 For both export tools, pass a filename such as `"output_path": "berlin-2024.epw"`.

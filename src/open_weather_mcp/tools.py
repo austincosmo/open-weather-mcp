@@ -21,7 +21,7 @@ from .timezones import hourly_to_local_standard, offset_policy
 from .tmy import assemble_typical_year, select_typical_months
 
 LOCATION_PROPS = {
-    "location": {"type": "string", "description": "Use a place name instead of coordinates, e.g. 'San Jose, California' or 'Shanghai'. Geocoded automatically."},
+    "location": {"type": "string", "description": "Use a place name instead of coordinates, e.g. 'San Jose, California' or '上海'. Geocoded automatically."},
     "latitude": {"type": "number", "minimum": -90, "maximum": 90, "description": "Latitude in decimal degrees. Supply both coordinates instead of location."},
     "longitude": {"type": "number", "minimum": -180, "maximum": 180, "description": "Longitude in decimal degrees."},
 }
@@ -295,7 +295,7 @@ def _with_place(data: dict[str, Any], name: str | None) -> dict[str, Any]:
 
 def geocode_location(args: dict[str, Any]) -> dict[str, Any]:
     validate(args, SCHEMAS["geocode_location"])
-    data = client.geocode(args["name"], count=int(args.get("count", 5)), language=args.get("language", "en"))
+    data = client.geocode(args["name"], count=int(args.get("count", 5)), language=args.get("language"))
     return {**data, "attribution": f"{_PLACE_CREDIT} via {_API_CREDIT}"}
 
 
@@ -667,7 +667,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Place name to search for."},
             "count": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max results (default 5)."},
-            "language": {"type": "string", "description": "Result language code, e.g. 'en' or 'zh' (default 'en')."},
+            "language": {"type": "string", "description": "Search and result language. Defaults to 'zh' for Han characters and 'en' otherwise."},
         }, "required": ["name"]},
         "handler": geocode_location,
     },
