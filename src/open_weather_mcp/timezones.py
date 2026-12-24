@@ -10,13 +10,19 @@ The fix: request ``timeformat=unixtime`` (timestamps are then true UTC
 epoch seconds, and the response still carries the resolved IANA
 timezone name), then convert epoch -> local standard time ourselves.
 Use the most frequent monthly standard offset, removing signed DST
-adjustments (including temporary negative DST in Morocco).
+adjustments, except where tzdata encodes the same clock in two ways.
 """
 from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def offset_policy(tz_name: str, year: int) -> str:
+    if tz_name in {"Africa/Casablanca", "Africa/El_Aaiun"} and year >= 2018:
+        return "morocco_annual_2026c"
+    return "iana_monthly_standard_mode"
 
 
 def standard_offset_hours(tz_name: str | None, year: int) -> float:
@@ -27,6 +33,13 @@ def standard_offset_hours(tz_name: str | None, year: int) -> float:
         zone = ZoneInfo(tz_name)
     except (ZoneInfoNotFoundError, ValueError) as exc:
         raise ValueError(f"Cannot resolve {tz_name!r}. Check the zone name and install tzdata.") from exc
+    # IANA 2026c, africa: the +01 base ran from 2018-10-28 to
+    # 2026-09-20. Use the prevailing base for each calendar year.
+    # Rearguard encodes +01 as positive DST, vanguard as standard time.
+    # Keep earlier IANA history, including El Aaiun's -01 and Morocco's
+    # 1984–85 +01 period, distinct.
+    if offset_policy(tz_name, year) == "morocco_annual_2026c":
+        return 1.0 if 2019 <= year <= 2026 else 0.0
     offsets = Counter()
     for month in range(1, 13):
         local = datetime(year, month, 15, 12, tzinfo=zone)

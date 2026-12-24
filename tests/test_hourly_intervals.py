@@ -142,3 +142,62 @@ def test_recent_archive_padding_stops_today(monkeypatch):
 
     monkeypatch.setattr(tools.client, "archive", archive)
     tools._archive_hours(0, 0, yesterday.isoformat(), yesterday.isoformat())
+
+
+@pytest.mark.parametrize("month, civil, past", [(1, -8, 0), (7, -7, 0), (7, -7, 2)])
+def test_sixteen_day_forecast_includes_final_interval(monkeypatch, month, civil, past):
+    start = int(datetime(2025, month, 1, -civil, tzinfo=timezone.utc).timestamp())
+    n = (16 + past) * 24
+    calls = []
+
+    def forecast(lat, lon, **params):
+        calls.append(params)
+        if len(calls) == 1:
+            assert params["forecast_days"] == 16 and params["past_days"] == past
+            hours = range(n)
+        else:
+            assert params["timezone"] == "GMT"
+            assert "forecast_days" not in params
+            for key, h in [("start_hour", n), ("end_hour", n + civil + 8)]:
+                expected = datetime.fromtimestamp(start + h * 3600, timezone.utc)
+                assert params[key] == expected.strftime("%Y-%m-%dT%H:%M")
+            hours = range(n, n + civil + 9)
+        return {"timezone": "America/Los_Angeles", "utc_offset_seconds": civil * 3600,
+                "hourly": {"time": [start + h * 3600 for h in hours],
+                           "temperature_2m": [10] * len(hours), "precipitation": [1] * len(hours),
+                           "shortwave_radiation": list(hours)}}
+
+    monkeypatch.setattr(tools.client, "forecast", forecast)
+    result = tools.get_simulation_weather({"latitude": 37, "longitude": -122, "days": 16,
+                                           "past_days": past, "detail": "full"})
+    assert len(calls) == 2
+    assert result["temperature_coverage"]["valid_hours"] == n
+    assert result["hourly"]["shortwave_radiation"] == list(range(civil + 9, n + civil + 9))
+    assert result["hourly"]["precipitation"] == [1] * n
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_fractional_zone_horizon(monkeypatch, available):
+    from urllib.error import HTTPError
+
+    start = int(datetime(2025, 1, 1, 18, 15, tzinfo=timezone.utc).timestamp())
+
+    def forecast(lat, lon, **params):
+        if "start_hour" in params:
+            assert params["timezone"] == "Asia/Kathmandu"
+            raise tools.client.OpenMeteoError("date limit") from HTTPError("", 400, "", {}, None)
+        if "forecast_hours" in params:
+            if not available:
+                raise tools.client.OpenMeteoError("no more data")
+            hours = [383, 384, 385]
+        else:
+            hours = range(384)
+        return {"timezone": "Asia/Kathmandu", "utc_offset_seconds": 20700,
+                "hourly": {"time": [start + h * 3600 for h in hours],
+                           "temperature_2m": [10] * len(hours), "precipitation": [1] * len(hours)}}
+
+    monkeypatch.setattr(tools.client, "forecast", forecast)
+    result = tools.get_simulation_weather({"latitude": 27, "longitude": 85, "days": 16, "detail": "full"})
+    assert result["hourly"]["precipitation"][-1] == (1 if available else None)
+    if not available:
+        assert result["missing_hours"] == {"precipitation": 1}

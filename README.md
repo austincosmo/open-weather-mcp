@@ -60,9 +60,23 @@ Hourly history and both simulation modes use ISO 8601 hour starts in local
 standard time (00:00–23:00). Both detail modes report `time_basis` and
 `utc_offset_seconds`. The offset is fixed for the requested start year.
 TMY uses the final record year's standard offset across all source years.
+For example, with Vancouver's 2027 rules (UTC−7), even older source months
+use UTC−7. Actual-year exports use the start year. The response and EPW
+comments identify the time zone, offset, policy and year.
+
+- `iana_monthly_standard_mode` takes the most common standard offset across
+  twelve monthly samples, preserving historical IANA rules.
+- `morocco_annual_2026c` applies to Africa/Casablanca and Africa/El_Aaiun
+  from 2018. Following [IANA 2026c](https://data.iana.org/time-zones/tzdb/NEWS),
+  the prevailing annual base is UTC+0 in 2018, UTC+1 in 2019–2026 and UTC+0
+  from 2027. This fixed simulation clock ignores Ramadan changes and the sign
+  convention used by the installed database. Earlier years use IANA history.
+
 If IANA rules are unavailable, install `tzdata` before running from source.
-Simulation forecasts request an extra day where possible. At the 16-day
-limit, unavailable trailing observations stay null.
+At the 16-day limit, simulation forecasts request the missing interval
+endpoints by hour. Fractional time zones can require a rolling forecast
+if the explicit date exceeds the provider's limit. Unavailable samples
+remain null and are counted in `missing_hours`.
 Temperature and wind are sampled at the label. Precipitation and radiation
 cover the following hour, so the upstream midnight total belongs to 23:00
 on the previous day. EPW keeps its end labels (1–24).

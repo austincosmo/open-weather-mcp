@@ -181,6 +181,8 @@ def test_istanbul_tmy_uses_one_offset_across_reform(monkeypatch):
     result = tools.export_tmy_epw_weather({"latitude": 41, "longitude": 29,
                                            "start_year": 2016, "end_year": 2017})
     assert result["hourly_rows"] == 8760
+    assert result["offset_policy"] == "iana_monthly_standard_mode"
+    assert result["offset_policy"] in result["header"][5]
     assert result["offset_year"] == 2017
     assert result["utc_offset_seconds"] == 10800
     assert result["header"][0].split(",")[8] == "3.0"

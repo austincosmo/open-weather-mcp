@@ -10,13 +10,14 @@ import math
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
+from urllib.error import HTTPError
 
 from . import client
 from .epw import build_epw
 from .exports import export_target, finish_export
 from .validation import validate
 from .observations import BOUNDS, check_columns, quality_report, validate_values, validate_window
-from .timezones import hourly_to_local_standard
+from .timezones import hourly_to_local_standard, offset_policy
 from .tmy import assemble_typical_year, select_typical_months
 
 LOCATION_PROPS = {
@@ -187,8 +188,53 @@ def _simulation_forecast(lat: float, lon: float, days: int, past: int) -> dict[s
     # date only. Standard time comes from the zone database.
     first = datetime.fromtimestamp(times[0] + data["utc_offset_seconds"], tz=timezone.utc)
     begin = datetime(first.year, first.month, first.day)
+    stop = begin + timedelta(days=days + past)
     hourly, offset = hourly_to_local_standard(raw, data.get("timezone"), begin.year)
-    return _align_hours(data, hourly, offset, begin, begin + timedelta(days=days + past))
+    if days == 16:
+        # The day-based API cannot supply the last interval's end timestamp.
+        # Ask for only the missing tail, retaining the original forecast.
+        end_epoch = int(stop.replace(tzinfo=timezone.utc).timestamp() - offset * 3600)
+        if times[-1] < end_epoch:
+            raw = _extend_forecast(lat, lon, data, end_epoch)
+            hourly, offset = hourly_to_local_standard(raw, data["timezone"], begin.year)
+    return _align_hours(data, hourly, offset, begin, stop)
+
+
+def _extend_forecast(lat: float, lon: float, data: dict, end_epoch: int) -> dict:
+    """Fetch missing endpoint samples without moving values across gaps."""
+    raw = data["hourly"]
+    last = raw["time"][-1]
+    # UTC avoids the local-date limit east of Greenwich. Fractional zones
+    # need their native grid because the provider rounds UTC hours down.
+    shift = data["utc_offset_seconds"] if last % 3600 else 0
+    zone = data["timezone"] if shift else "GMT"
+
+    def label(epoch: int) -> str:
+        return datetime.fromtimestamp(epoch + shift, timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+    params = {"hourly": ",".join(SIMULATION_HOURLY), "timeformat": "unixtime", "timezone": zone}
+    try:
+        try:
+            extra = client.forecast(lat, lon, **params, start_hour=label(last + 3600),
+                                    end_hour=label(end_epoch))
+        except client.OpenMeteoError as exc:
+            # A fractional zone's next local date can exceed the explicit
+            # date limit. The rolling horizon preserves its minute grid.
+            if not shift or not isinstance(exc.__cause__, HTTPError) or exc.__cause__.code != 400:
+                raise
+            extra = client.forecast(lat, lon, **params, forecast_hours=384)
+    except client.OpenMeteoError:
+        # Preserve the initial forecast and report missing hours to the caller.
+        return raw
+    extra = extra.get("hourly") or {}
+    if any(len(column) != len(raw["time"]) for column in raw.values()):
+        raise ValueError("Misaligned hourly forecast columns.")
+    keep = [i for i, t in enumerate(extra.get("time", [])) if last < t <= end_epoch]
+    extended = {}
+    for key, values in raw.items():
+        tail = extra.get(key) or []
+        extended[key] = values + [tail[i] if i < len(tail) else None for i in keep]
+    return extended
 
 
 def _align_hours(data: dict, hourly: dict, offset: float, begin: datetime, stop: datetime) -> dict:
@@ -376,6 +422,12 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         "note": "Variables map to EnergyPlus weather inputs (dry-bulb, humidity, wind, solar, pressure). "
                 "For a full EPW file, pair this with a typical-year dataset.",
     }
+    if not historical:
+        missing = {k: values.count(None) for k, values in hourly.items()
+                   if k != "time" and None in values}
+        if missing:
+            result["missing_hours"] = missing
+            result["note"] += " Some forecast hours are unavailable. See missing_hours."
     if len(temps) != expected_hours:
         result["note"] += " Incomplete temperature coverage. Degree-days use valid hours only."
     if historical:
@@ -399,6 +451,16 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
     return _with_place(result, name)
 
 
+def _offset_metadata(zone: str, year: int, offset: float) -> dict[str, Any]:
+    return {"timezone": zone, "offset_year": year, "utc_offset_seconds": int(offset * 3600),
+            "offset_policy": offset_policy(zone, year)}
+
+
+def _offset_comment(metadata: dict[str, Any]) -> str:
+    return (f"Fixed offset {metadata['utc_offset_seconds']} s for {metadata['timezone']} "
+            f"using {metadata['offset_policy']} ({metadata['offset_year']}).")
+
+
 def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     """Generate an EPW file (EnergyPlus/OpenStudio/DesignBuilder weather).
 
@@ -417,16 +479,19 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         start, end = args["start_date"], args["end_date"]
     data, hourly, offset = _archive_local_standard(lat, lon, start, end)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
+    clock = _offset_metadata(data["timezone"], date.fromisoformat(start).year, offset)
     epw = build_epw(
         hourly, city=city, latitude=float(data.get("latitude", lat)),
         longitude=float(data.get("longitude", lon)),
         elevation_m=float(data.get("elevation") or 0),
         timezone_offset=offset,
         source="Open-Meteo archive (ERA5 reanalysis)",
+        comment="Actual-year ERA5 reanalysis from Open-Meteo. " + _offset_comment(clock),
     )
     rows = len(hourly.get("time") or [])
     result: dict[str, Any] = {
         "model": client.ARCHIVE_MODEL,
+        **clock,
         "quality": quality_report(hourly),
         "format": "EPW (EnergyPlus Weather)",
         "resolved_location": name, "start_date": start, "end_date": end,
@@ -495,6 +560,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     typical = assemble_typical_year(hourly, selected, reference_year)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     source_years = ",".join(str(entry["source_year"]) for entry in selected)
+    clock = _offset_metadata(meta["timezone"], end_year, offset)
     epw = build_epw(
         typical, city=city, latitude=float(meta.get("latitude", lat)),
         longitude=float(meta.get("longitude", lon)),
@@ -505,7 +571,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
             f"TMY typical meteorological year generated by open-weather-mcp "
             f"from ERA5 reanalysis {start_year}-{end_year} (Sandia "
             f"Finkelstein-Schafer month selection). Row year is reference "
-            f"year {reference_year}; source years Jan-Dec: {source_years}."
+            f"year {reference_year}; source years Jan-Dec: {source_years}. {_offset_comment(clock)}"
         ),
     )
     result: dict[str, Any] = {
@@ -513,8 +579,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         "format": "EPW (EnergyPlus Weather), TMY typical year",
         "resolved_location": name,
         "quality": quality_report(typical),
-        "utc_offset_seconds": int(offset * 3600),
-        "offset_year": end_year,
+        **clock,
         "record_years": [start_year, end_year],
         "reference_year": reference_year,
         "selected_months": [
