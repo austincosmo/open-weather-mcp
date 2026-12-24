@@ -1,4 +1,4 @@
-"""Thin client for the Open-Meteo APIs (free, no API key required).
+"""Thin client for the Open-Meteo APIs (rate-limited, non-commercial free tier).
 
 Data: https://open-meteo.com — CC BY 4.0.
 """

@@ -50,6 +50,8 @@ def test_partial_calendar(monkeypatch, end, hours, flag):
     assert result["hourly_rows"] == hours
     assert result["header"][4].split(",")[1] == flag
     assert result["model"] == "era5"
+    assert "GeoNames" not in result["attribution"]
+    assert "ERA5" in result["attribution"] and "Copernicus" in result["attribution"]
 
 
 @pytest.mark.parametrize("handler, options", [
@@ -70,6 +72,8 @@ def test_archive_boundary_and_provenance(monkeypatch, handler, options):
     result = handler({"latitude": 0, "longitude": 0, "start_date": "1940-01-01",
                       "end_date": "1940-01-01", **options})
     assert result["model"] == "era5"
+    assert "GeoNames" not in result["attribution"]
+    assert "ERA5" in result["attribution"] and "Copernicus" in result["attribution"]
 
 
 def test_forecast_does_not_claim_era5(monkeypatch):
@@ -82,3 +86,40 @@ def test_forecast_does_not_claim_era5(monkeypatch):
     monkeypatch.setattr(client, "_get", fake_get)
     result = tools.get_simulation_weather({"latitude": 0, "longitude": 0})
     assert "model" not in result
+    assert "ERA5" not in result["attribution"]
+
+
+def test_named_export_carries_credits(monkeypatch):
+    monkeypatch.setattr(client, "geocode", lambda *a, **kw: {
+        "results": [{"name": "London", "latitude": 51.5, "longitude": 0}]
+    })
+    monkeypatch.setattr(client, "_get", lambda *_: archive_rows([3600 * i for i in range(25)]))
+    result = tools.export_epw_weather({
+        "location": "London", "start_date": "1970-01-01", "end_date": "1970-01-01",
+    })
+    line = result["epw_text"].splitlines()[6]
+    assert line.startswith("COMMENTS 2,") and line.count(",") == 1
+    assert result["attribution"] in line
+    assert all(word in line for word in ("Open-Meteo", "GeoNames", "ERA5", "Copernicus", "CC BY 4.0"))
+
+
+@pytest.mark.parametrize("detail", ["summary", "full"])
+def test_climate_credit(monkeypatch, detail):
+    monkeypatch.setattr(client, "climate", lambda *a, **kw: {})
+    result = tools.get_climate_projection({
+        "latitude": 0, "longitude": 0, "start_date": "2040-01-01", "end_date": "2040-02-01",
+        "detail": detail, "models": "MPI_ESM1_2_XR",
+    })
+    assert result["models"] == "MPI_ESM1_2_XR"
+    assert "CMIP6" in result["attribution"] and "Open-Meteo" in result["attribution"]
+
+
+def test_geocoding_credit(monkeypatch):
+    monkeypatch.setattr(client, "_get", lambda *_: {
+        "results": [{"name": "Paris", "latitude": 48.86, "longitude": 2.35}]
+    })
+    for result in (tools.geocode_location({"name": "Paris"}),
+                   tools.get_current_weather({"location": "Paris"}),
+                   tools.get_forecast({"location": "Paris"})):
+        assert "https://www.geonames.org/" in result["attribution"]
+        assert "https://open-meteo.com/" in result["attribution"]

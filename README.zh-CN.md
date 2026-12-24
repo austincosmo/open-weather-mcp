@@ -10,7 +10,7 @@
 任何需要天气数据的智能体都能用：暖通空调（HVAC）选型、负荷估算、
 太阳能分析，或者只是判断"今天要不要穿外套"。
 
-- **数据源**：[Open-Meteo](https://open-meteo.com)——免费、无需 API 密钥
+- **数据源**：[Open-Meteo](https://open-meteo.com)——免费接口仅限非商业用途，有调用限额，无需密钥
   （预报、1940 年起的 ERA5 再分析存档、CMIP6 气候预测）。
 - **运行环境**：Python 3.10+，stdio 传输。Windows 安装时自动包含 `tzdata`。
 - **自然语言地点**：可传地名（`"San Jose, California"`、`"Shanghai"`、
@@ -170,4 +170,23 @@ python3 -m pytest tests/
 
 ## 许可证
 
-MIT。天气数据 © Open-Meteo，CC BY 4.0。
+项目代码采用 [MIT 许可证](LICENSE)。分发代码副本或其中的重要部分时，请保留版权和许可声明。
+
+本服务调用 Open-Meteo 的**免费接口，仅限非商业用途，且有调用限额**。
+部署前请查看[使用条款](https://open-meteo.com/en/terms)。
+商业调用需要[商业方案](https://open-meteo.com/en/pricing)，并接入客户专用接口和 API 密钥。本版本尚未支持该配置。
+
+[Open-Meteo 接口数据](https://open-meteo.com/en/licence)采用
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可，允许按署名要求进行商业再利用。
+展示数据时，请在旁边附上 [Open-Meteo](https://open-meteo.com/) 链接。
+分享时请保留来源署名、许可链接和修改说明，并注明后续修改。所有工具均返回
+`attribution`，两种 EPW 文件也将其写入 `COMMENTS 2`。
+摘要会聚合数值，EPW 转换会调整单位和时间戳，典型年文件会组合不同月份的数据。
+
+- 历史数据和 EPW 使用 [ECMWF ERA5](https://doi.org/10.24381/cds.adbb2d47)，
+  基于哥白尼气候变化服务（Copernicus Climate Change Service）提供的信息生成。
+- 地名数据由 [Open-Meteo 地理编码接口](https://open-meteo.com/en/docs/geocoding-api)
+  提供，来源为 [GeoNames](https://www.geonames.org/)。
+- 使用气候预估数据时，请注明 [CMIP6](https://pcmdi.llnl.gov/CMIP6/TermsOfUse)
+  和 [Open-Meteo](https://open-meteo.com/en/docs/climate-api)，并根据返回的
+  `models` 字段引用所用模型。
