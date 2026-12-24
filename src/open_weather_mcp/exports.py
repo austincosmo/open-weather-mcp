@@ -7,6 +7,8 @@ import tempfile
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from . import operation
+
 
 def _reserved(name: str) -> bool:
     if hasattr(ntpath, "isreserved"):
@@ -43,6 +45,7 @@ def export_target(args: dict[str, Any]) -> Path | None:
 
 def finish_export(result: dict[str, Any], epw: str, target: Path | None,
                   *, overwrite: bool) -> dict[str, Any]:
+    operation.checkpoint()
     if target is None:
         return {**result, "epw_text": epw}
 
@@ -56,6 +59,7 @@ def finish_export(result: dict[str, Any], epw: str, target: Path | None,
     try:
         with tmp:
             tmp.write(epw.encode("utf-8"))
+        operation.checkpoint()
         if overwrite:
             os.replace(tmp.name, target)
         else:

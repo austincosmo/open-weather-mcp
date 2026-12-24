@@ -1,73 +1,205 @@
-"""MCP server over stdio (JSON-RPC 2.0).
-
-Implements the Model Context Protocol lifecycle: initialize, tools/list,
-tools/call, ping. Works with Claude Code, Claude Desktop, Cursor, OpenCode,
-and any other MCP client that launches a stdio server.
-"""
+"""Line-delimited JSON-RPC over UTF-8 stdio, one MCP session per connection."""
 from __future__ import annotations
 
 import json
 import sys
-from typing import Any
+from concurrent.futures import CancelledError, ThreadPoolExecutor
+from threading import Event, Lock
+from typing import Any, Callable
 
-from . import __version__
+from . import __version__, operation
+from .client import OpenMeteoError
 from .tools import HANDLERS, public_tool_list
 
-PROTOCOL_VERSION = "2024-11-05"
+PROTOCOL_VERSION = "2025-11-25"
+SUPPORTED = (PROTOCOL_VERSION, "2025-06-18", "2024-11-05")
+MAX_PENDING = 8
+MAX_FRAME_BYTES = 1024 * 1024
+Message = dict[str, Any]
 
 
-def _result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
+def _result(req_id: Any, result: Message) -> Message:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
 
-def _error(req_id: Any, code: int, message: str) -> dict[str, Any]:
+def _error(req_id: Any, code: int, message: str) -> Message:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
-def handle(message: dict[str, Any]) -> dict[str, Any] | None:
-    method = message.get("method", "")
-    req_id = message.get("id")
-    params = message.get("params") or {}
+def _call(req_id: Any, name: str, args: Message) -> Message:
+    operation.checkpoint()
+    try:
+        data = HANDLERS[name](args)
+        text = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        failed = False
+    except CancelledError:
+        raise
+    except (ValueError, OpenMeteoError) as exc:
+        text, failed = f"Error: {exc}", True
+    except OSError:
+        text, failed = "Error: Could not publish the EPW. Check the export directory and filename.", True
+    except Exception:
+        return _error(req_id, -32603, "Internal tool error")
+    return _result(req_id, {"content": [{"type": "text", "text": text}], "isError": failed})
 
-    if method.startswith("notifications/"):
-        return None
-    if method == "initialize":
-        return _result(req_id, {
-            "protocolVersion": params.get("protocolVersion", PROTOCOL_VERSION),
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "open-weather-mcp", "version": __version__},
-        })
-    if method == "ping":
-        return _result(req_id, {})
-    if method == "tools/list":
-        return _result(req_id, {"tools": public_tool_list()})
-    if method == "tools/call":
-        name = params.get("name", "")
-        handler = HANDLERS.get(name)
-        if handler is None:
-            return _error(req_id, -32602, f"Unknown tool: {name}")
+
+class Session:
+    """Keep lifecycle and pending calls local to one stdio connection."""
+
+    def __init__(self, send: Callable[[Message], None] | None = None):
+        self.version: str | None = None
+        self.ready = False
+        self.send = send
+        self.pending: dict[str | int, Event] = {}
+        self.lock = Lock()
+        self.worker = ThreadPoolExecutor(max_workers=1) if send else None
+
+    def close(self) -> None:
+        if self.worker:
+            self.worker.shutdown(wait=True)
+
+    def _run(self, req_id: str | int, name: str, args: Message, event: Event,
+             token: str | int | None) -> None:
+        send = self.send
+        assert send is not None
+
+        def notify(done: int, total: int) -> None:
+            if not event.is_set():
+                send({"jsonrpc": "2.0", "method": "notifications/progress",
+                           "params": {"progressToken": token, "progress": done, "total": total}})
+
+        cancel_ctx = operation.cancelled.set(event)
+        progress_ctx = operation.progress.set(notify if token is not None else None)
         try:
-            data = handler(params.get("arguments") or {})
-            text = json.dumps(data, ensure_ascii=False)
-            return _result(req_id, {"content": [{"type": "text", "text": text}], "isError": False})
-        except Exception as exc:
-            return _result(req_id, {"content": [{"type": "text", "text": f"Error: {exc}"}], "isError": True})
-    return _error(req_id, -32601, f"Method not found: {method}")
+            response = _call(req_id, name, args)
+            if not event.is_set():
+                send(response)
+        except CancelledError:
+            pass
+        finally:
+            operation.progress.reset(progress_ctx)
+            operation.cancelled.reset(cancel_ctx)
+            with self.lock:
+                self.pending.pop(req_id, None)
+
+    def _notification(self, method: str, params: Message) -> None:
+        if method == "notifications/initialized" and self.version:
+            self.ready = True
+        elif method == "notifications/cancelled":
+            target = params.get("requestId")
+            if type(target) in (str, int):
+                with self.lock:
+                    if target in self.pending:
+                        self.pending[target].set()
+
+    def handle(self, message: Any) -> Message | None:
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            return _error(None, -32600, "Invalid Request")
+        method = message.get("method")
+        req_id = message.get("id")
+        if not isinstance(method, str) or not method or "result" in message or "error" in message:
+            return _error(None, -32600, "Invalid Request")
+        params = message.get("params", {})
+        if "id" not in message:
+            if isinstance(params, dict):
+                self._notification(method, params)
+            return None  # Never run tools or return replies for notifications.
+        if type(req_id) not in (int, str):
+            return _error(None, -32600, "Invalid request ID")
+        if not isinstance(params, dict):
+            return _error(req_id, -32602, "Expected an object for params")
+        with self.lock:
+            if req_id in self.pending:
+                return _error(req_id, -32600, "Request ID already active")
+        if method == "ping":
+            return _result(req_id, {})
+        if method == "initialize":
+            if self.version:
+                return _error(req_id, -32600, "Already initialized")
+            requested = params.get("protocolVersion")
+            info = params.get("clientInfo")
+            if (not isinstance(requested, str) or not requested
+                    or not isinstance(params.get("capabilities"), dict)
+                    or not isinstance(info, dict)
+                    or not all(isinstance(info.get(k), str) for k in ("name", "version"))):
+                return _error(req_id, -32602, "Expected protocolVersion, capabilities and clientInfo")
+            self.version = requested if requested in SUPPORTED else PROTOCOL_VERSION
+            return _result(req_id, {
+                "protocolVersion": self.version, "capabilities": {"tools": {}},
+                "serverInfo": {"name": "open-weather-mcp", "version": __version__},
+            })
+        if method not in ("tools/list", "tools/call"):
+            return _error(req_id, -32601, "Method not found")
+        if not self.ready:
+            return _error(req_id, -32002, "Complete initialize and notifications/initialized first")
+        if method == "tools/list":
+            tools = public_tool_list()
+            if self.version != "2024-11-05":
+                for tool in tools:
+                    writes = "output_path" in tool["inputSchema"]["properties"]
+                    tool["annotations"] = {"readOnlyHint": not writes, "destructiveHint": writes,
+                                           "openWorldHint": True}
+            return _result(req_id, {"tools": tools})
+        name = params.get("name")
+        args = params.get("arguments", {})
+        meta = params.get("_meta", {})
+        if not isinstance(name, str) or name not in HANDLERS:
+            return _error(req_id, -32602, "Unknown or missing tool name")
+        if not isinstance(args, dict) or not isinstance(meta, dict):
+            return _error(req_id, -32602, "Expected objects for arguments and _meta")
+        token = meta.get("progressToken")
+        if token is not None and type(token) not in (str, int):
+            return _error(req_id, -32602, "Invalid progress token")
+        if self.worker is None:
+            return _call(req_id, name, args)
+        with self.lock:
+            if len(self.pending) >= MAX_PENDING:
+                return _error(req_id, -32000, "Tool queue full. Retry later.")
+            event = self.pending[req_id] = Event()
+        self.worker.submit(self._run, req_id, name, args, event, token)
+        return None
+
+
+# Synchronous entry point for callers embedding a single session.
+handle = Session().handle
+
+
+def _invalid_constant(value: str):
+    raise ValueError(value)
 
 
 def main() -> None:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        response = handle(message)
-        if response is not None:
-            sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+    output_lock = Lock()
+
+    def send(response: Message) -> None:
+        line = json.dumps(response, allow_nan=False) + "\n"
+        with output_lock:
+            sys.stdout.buffer.write(line.encode("utf-8"))
+            sys.stdout.buffer.flush()
+
+    session = Session(send)
+    try:
+        stream = sys.stdin.buffer
+        while line := stream.readline(MAX_FRAME_BYTES + 1):
+            if len(line) > MAX_FRAME_BYTES:
+                # Drain this frame without parsing its tail as another request.
+                while line and not line.endswith(b"\n"):
+                    line = stream.readline(MAX_FRAME_BYTES + 1)
+                send(_error(None, -32600, "Request exceeds 1 MiB"))
+                continue
+            try:
+                message = json.loads(line.decode("utf-8"), parse_constant=_invalid_constant)
+            except (ValueError, RecursionError):
+                send(_error(None, -32700, "Parse error"))
+                continue
+            try:
+                response = session.handle(message)
+            except Exception:
+                response = _error(None, -32603, "Internal error")
+            if response is not None:
+                send(response)
+    finally:
+        session.close()
 
 
 if __name__ == "__main__":

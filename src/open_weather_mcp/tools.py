@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 from urllib.error import HTTPError
 
-from . import client
+from . import client, operation
 from .epw import build_epw
 from .exports import export_target, finish_export
 from .validation import validate
@@ -544,7 +544,9 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     hourly: dict[str, list] = {}
     meta: dict[str, Any] = {}
     offset = 0.0
+    total = end_year - start_year + 2  # annual downloads plus assembly
     for year in range(start_year, end_year + 1):
+        operation.report(year - start_year, total)
         data, year_hourly, year_offset = _archive_local_standard(
             lat, lon, f"{year}-01-01", f"{year}-12-31", offset_year=end_year)
         if meta and (year_offset != offset or any(
@@ -556,7 +558,9 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         for variable, series in year_hourly.items():
             hourly.setdefault(variable, []).extend(series or [])
 
+    operation.report(total - 1, total)
     selected = select_typical_months(hourly)
+    operation.checkpoint()
     typical = assemble_typical_year(hourly, selected, reference_year)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     source_years = ",".join(str(entry["source_year"]) for entry in selected)
@@ -595,7 +599,9 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
                 "energy where no TMY station exists, not where a jurisdiction "
                 "prescribes a specific compliance weather file.",
     }
-    return finish_export(result, epw, target, overwrite=args.get("overwrite", False))
+    result = finish_export(result, epw, target, overwrite=args.get("overwrite", False))
+    operation.report(total, total)
+    return result
 
 
 def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:

@@ -5,12 +5,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from open_weather_mcp import tools  # noqa: E402
-from open_weather_mcp.server import handle  # noqa: E402
+from open_weather_mcp.server import Session  # noqa: E402
+
+
+def initialized_session():
+    handle = Session().handle
+    init = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": {"name": "pytest", "version": "1"}}})
+    assert init["result"]["serverInfo"]["name"] == "open-weather-mcp"
+    assert handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    return handle
 
 
 def test_initialize_and_tools_list():
-    init = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-    assert init["result"]["serverInfo"]["name"] == "open-weather-mcp"
+    handle = initialized_session()
     listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = [t["name"] for t in listed["result"]["tools"]]
     assert names == [
@@ -21,9 +30,10 @@ def test_initialize_and_tools_list():
 
 
 def test_unknown_tool_is_error():
+    handle = initialized_session()
     resp = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                    "params": {"name": "nope", "arguments": {}}})
-    assert "error" in resp
+    assert resp["error"]["code"] == -32602
 
 
 def test_simulation_weather_degree_days(monkeypatch):
