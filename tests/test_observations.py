@@ -20,10 +20,11 @@ def test_missing_infrared_inputs(dry, dew):
 
 def test_empty_archive_does_not_write(monkeypatch, tmp_path):
     monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: {"hourly": {}})
+    monkeypatch.setenv("OPEN_WEATHER_MCP_EXPORT_DIR", str(tmp_path))
     path = tmp_path / "weather.epw"
     with pytest.raises(ValueError, match="hour"):
         tools.export_epw_weather({"latitude": 0, "longitude": 0, "year": 2023,
-                                  "output_path": str(path)})
+                                  "output_path": path.name})
     assert not path.exists()
 
 

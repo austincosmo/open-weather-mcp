@@ -20,7 +20,8 @@ def test_archive_time_metadata(monkeypatch, handler):
                    "temperature_2m": list(range(-1, 26))},
     }
     monkeypatch.setattr(tools.client, "archive", lambda *a, **kw: data)
-    result = handler({"latitude": 37, "longitude": -122, "granularity": "hourly",
+    extra = {"granularity": "hourly"} if handler == tools.get_historical_weather else {}
+    result = handler({"latitude": 37, "longitude": -122, **extra,
                       "start_date": "2025-07-01", "end_date": "2025-07-01", "detail": "full"})
     assert result["hourly_units"]["time"] == "iso8601"
     assert result["utc_offset_seconds"] == -28800
@@ -54,7 +55,8 @@ def test_precipitation_and_solar_follow_interval_across_month(monkeypatch, handl
         return data
 
     monkeypatch.setattr(tools.client, "archive", archive)
-    args = {"latitude": 0, "longitude": 0, "granularity": "hourly",
+    extra = {"granularity": "hourly"} if handler == tools.get_historical_weather else {}
+    args = {"latitude": 0, "longitude": 0, **extra,
             "start_date": "2025-01-31", "end_date": "2025-01-31" if days == 1 else "2025-04-03"}
     result = handler(args)
     assert result["hourly_units"]["time"] == "iso8601"

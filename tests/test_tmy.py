@@ -117,10 +117,11 @@ def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
         }
 
     monkeypatch.setattr(tools.client, "archive", fake_archive)
+    monkeypatch.setenv("OPEN_WEATHER_MCP_EXPORT_DIR", str(tmp_path))
     output = tmp_path / "san-jose-tmy.epw"
     result = tools.export_tmy_epw_weather({
         "latitude": 37.33, "longitude": -121.89,
-        "start_year": 2021, "end_year": 2023, "output_path": str(output),
+        "start_year": 2021, "end_year": 2023, "output_path": output.name,
     })
     assert result["hourly_rows"] == 8760
     assert result["model"] == "era5"
