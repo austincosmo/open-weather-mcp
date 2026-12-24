@@ -3,7 +3,7 @@
 EPW is the hourly weather format consumed by EnergyPlus, OpenStudio,
 DesignBuilder, IES-VE and most building-energy simulation tools:
 8 header lines followed by one 35-field CSV row per hour (8760 rows for a
-full year). Hour is labelled 1-24 as the end of the interval.
+common year, 8784 for a leap year). Hour is labelled 1-24 as the end of the interval.
 
 Fields Open-Meteo does not provide (illuminance, ceiling height, snow, ...)
 are filled with the EPW missing-value codes, which simulators accept.
@@ -72,11 +72,14 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
     else:
         lines.append("DATA PERIODS,1,1,Data,Sunday,1/1,12/31")
 
+    leap_observed = False
     for i, stamp in enumerate(times):
         # Timestamp is the end of its interval (radiation/precipitation
         # are preceding-hour aggregates): label the row by its own
         # timestamp; 00:00 is hour 24 of the previous day.
         day, hour = epw_day_hour(datetime.fromisoformat(stamp))
+        if day.month == 2 and day.day == 29:
+            leap_observed = True
         ghi = _v(hourly.get("shortwave_radiation"), i, MISSING["radiation"])
         dni = _v(hourly.get("direct_normal_irradiance"), i, MISSING["radiation"])
         dhi = _v(hourly.get("diffuse_radiation"), i, MISSING["radiation"])
@@ -112,4 +115,6 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
             1 if _v(hourly.get("precipitation"), i, 0) > 0 else 0,
         ]
         lines.append(",".join(str(x) for x in row))
+    if leap_observed:
+        lines[4] = "HOLIDAYS/DAYLIGHT SAVINGS,Yes,0,0,0"
     return "\n".join(lines) + "\n"

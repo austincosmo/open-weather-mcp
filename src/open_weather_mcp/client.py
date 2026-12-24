@@ -11,6 +11,7 @@ from typing import Any
 
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+ARCHIVE_MODEL = "era5"
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 CLIMATE_URL = "https://climate-api.open-meteo.com/v1/climate"
 
@@ -61,6 +62,7 @@ def archive(latitude: float, longitude: float, start_date: str, end_date: str, *
     return _get(ARCHIVE_URL, {
         "latitude": latitude, "longitude": longitude,
         "start_date": start_date, "end_date": end_date, **params,
+        "models": ARCHIVE_MODEL,
     })
 
 

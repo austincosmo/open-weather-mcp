@@ -28,7 +28,7 @@ solar analysis, or just "do I need a jacket".
 | `get_forecast` | Hourly + daily forecast, 1–16 days, incl. solar radiation |
 | `get_historical_weather` | ERA5 reanalysis for a date range (daily or hourly) |
 | `get_simulation_weather` | Hourly dry-bulb, humidity, dew point, wind, pressure, global/direct/diffuse solar, precipitation, cloud cover + heating/cooling degree-days |
-| `export_epw_weather` | A ready-to-load **EPW** file (8760 h for a full year) for EnergyPlus / OpenStudio / DesignBuilder |
+| `export_epw_weather` | A ready-to-load **EPW** file (8760 h, or 8784 h in leap years) for EnergyPlus / OpenStudio / DesignBuilder |
 | `export_tmy_epw_weather` | A **TMY** typical-year EPW: most typical month of each calendar month selected from a multi-year ERA5 record (Sandia Finkelstein–Schafer method) |
 | `get_climate_projection` | Downscaled CMIP6 daily data (1950–2050) for future-climate analysis |
 
@@ -38,8 +38,8 @@ model needs, plus degree-days at your chosen base temperatures for quick
 HVAC sanity checks.
 
 `export_epw_weather` goes one step further and writes the industry-standard
-**EPW** file itself — 8 header lines + 35-field hourly rows — from ERA5
-reanalysis for any historical year, so an agent can hand simulation
+**EPW** file itself — 8 header lines + 35-field hourly rows — from explicit Open-Meteo `models=era5`
+requests for historical years, so an agent can hand simulation
 software a weather file for a site that has no TMY station nearby.
 (Actual-year data, not a TMY typical year; fields Open-Meteo lacks use
 EPW missing-value codes.)
