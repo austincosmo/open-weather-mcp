@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-weather-mcp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Open-source weather data MCP server for AI agents, built for building energy simulation"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -15,6 +15,9 @@ dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.scripts]
 open-weather-mcp = "open_weather_mcp.server:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "open_weather_mcp.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
