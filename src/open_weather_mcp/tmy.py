@@ -38,8 +38,10 @@ from __future__ import annotations
 import bisect
 import calendar
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
+
+from .epw import epw_day_hour
 
 # (hourly variable, daily aggregation) -> Sandia weight (of 24 total).
 INDEX_WEIGHTS: dict[tuple[str, str], float] = {
@@ -64,13 +66,18 @@ def _parse(stamp: str) -> datetime:
 
 
 def _month_rows(hourly: dict[str, list]) -> dict[tuple[int, int], list[int]]:
-    """Row indices grouped by (year, month), Feb 29 excluded, time-sorted."""
+    """Row indices grouped by EPW (year, month), Feb 29 excluded.
+
+    Timestamps are end-of-interval labels, so a month runs from the
+    1st 01:00 to the next month's 1st 00:00 (its last day, hour 24);
+    grouping by EPW date gives exactly that boundary.
+    """
     groups: dict[tuple[int, int], list[int]] = defaultdict(list)
     for i, stamp in enumerate(hourly.get("time") or []):
-        moment = _parse(stamp)
-        if moment.month == 2 and moment.day == 29:
+        day, _hour = epw_day_hour(_parse(stamp))
+        if day.month == 2 and day.day == 29:
             continue
-        groups[(moment.year, moment.month)].append(i)
+        groups[(day.year, day.month)].append(i)
     for rows in groups.values():
         rows.sort(key=lambda i: hourly["time"][i])
     return groups
@@ -95,7 +102,8 @@ def _daily_indices(
     """
     by_day: dict[int, list[int]] = defaultdict(list)
     for i in rows:
-        by_day[_parse(hourly["time"][i]).day].append(i)
+        day, _hour = epw_day_hour(_parse(hourly["time"][i]))
+        by_day[day.day].append(i)
 
     indices: dict[tuple[str, str], list[float]] = defaultdict(list)
     for day in sorted(by_day):
@@ -218,13 +226,13 @@ def assemble_typical_year(
                 "complete month in the hourly data."
             )
         for i in rows:
-            moment = _parse(hourly["time"][i])
+            day, hour = epw_day_hour(_parse(hourly["time"][i]))
+            # End-of-interval label in the reference year; Dec 31 hour 24
+            # lands on Jan 1 00:00 of reference_year + 1.
+            label = datetime(reference_year, month, day.day) + timedelta(hours=hour)
             for name, series in hourly.items():
                 if name == "time":
-                    assembled[name].append(
-                        f"{reference_year:04d}-{month:02d}-{moment.day:02d}"
-                        f"T{moment.hour:02d}:{moment.minute:02d}"
-                    )
+                    assembled[name].append(label.isoformat(timespec="minutes"))
                 else:
                     assembled[name].append(series[i] if i < len(series) else None)
     return assembled

@@ -28,10 +28,17 @@ def synthetic_years(offsets):
         for month in range(1, 13):
             days = calendar.monthrange(year, month)[1]
             for day in range(1, days + 1):
-                for hour in range(24):
+                # End-of-interval labels: EPW hours 1..24 of this day.
+                for hour in range(1, 25):
                     temp = 10 + month + (day % 7) + hour / 10 + offset
                     solar = max(0.0, 400 - abs(hour - 12) * 60) * (1 + offset / 20)
-                    hourly["time"].append(f"{year}-{month:02d}-{day:02d}T{hour:02d}:00")
+                    if hour == 24:
+                        stamp = (f"{year + (month == 12)}-{month % 12 + 1:02d}-01T00:00"
+                                 if day == days else
+                                 f"{year}-{month:02d}-{day + 1:02d}T00:00")
+                    else:
+                        stamp = f"{year}-{month:02d}-{day:02d}T{hour:02d}:00"
+                    hourly["time"].append(stamp)
                     hourly["temperature_2m"].append(temp)
                     hourly["dew_point_2m"].append(temp - 5)
                     hourly["relative_humidity_2m"].append(60)
@@ -61,8 +68,8 @@ def test_assembled_year_is_8760_hours_in_reference_year():
     selected = select_typical_months(hourly)
     typical = assemble_typical_year(hourly, selected, reference_year=2023)
     assert len(typical["time"]) == 8760
-    assert typical["time"][0] == "2023-01-01T00:00"
-    assert typical["time"][-1] == "2023-12-31T23:00"
+    assert typical["time"][0] == "2023-01-01T01:00"
+    assert typical["time"][-1] == "2024-01-01T00:00"  # Dec 31 hour 24
     assert typical["time"] == sorted(typical["time"])
 
 
@@ -74,7 +81,10 @@ def test_leap_february_source_drops_feb_29():
     ]
     typical = assemble_typical_year(hourly, selected, reference_year=2023)
     assert len(typical["time"]) == 8760
-    assert not any(stamp[5:10] == "02-29" for stamp in typical["time"])
+    # February contributes 28*24 rows; Mar 1 00:00 is Feb 28 hour 24.
+    february = [s for s in typical["time"]
+                if "2023-02-01T01:00" <= s <= "2023-03-01T00:00"]
+    assert len(february) == 28 * 24
 
 
 def test_leap_reference_year_is_rejected():
@@ -93,11 +103,15 @@ def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
     hourly = synthetic_years({2021: -5.0, 2022: 0.0, 2023: 5.0})
 
     def fake_archive(lat, lon, start, end, **kwargs):
-        year = start[:4]
-        rows = [i for i, stamp in enumerate(hourly["time"]) if stamp.startswith(year)]
+        # Fetch range is widened by 2 days; target year starts start+2d.
+        from datetime import date, timedelta
+
+        year = (date.fromisoformat(start) + timedelta(days=2)).year
+        rows = [i for i, stamp in enumerate(hourly["time"])
+                if f"{year}-01-01T00:00" < stamp <= f"{year + 1}-01-01T00:00"]
         return {
             "latitude": lat, "longitude": lon, "elevation": 26.0,
-            "utc_offset_seconds": -28800,
+            "timezone": "America/Los_Angeles", "utc_offset_seconds": -25200,
             "hourly": {name: [series[i] for i in rows]
                        for name, series in hourly.items()},
         }

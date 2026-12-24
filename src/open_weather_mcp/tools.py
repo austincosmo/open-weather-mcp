@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from . import client
 from .epw import build_epw
+from .timezones import hourly_to_local_standard
 from .tmy import assemble_typical_year, select_typical_months
 
 LOCATION_PROPS = {
@@ -84,6 +85,62 @@ def _loc(args: dict[str, Any]) -> tuple[float, float, str | None]:
     return client.resolve_location(args.get("location"), args.get("latitude"), args.get("longitude"))
 
 
+def _archive_local_standard(lat: float, lon: float, start: str, end: str,
+                            hourly_vars: list[str]) -> tuple[dict[str, Any], dict[str, list], float]:
+    """Archive hourly data as end-of-interval labels in local standard time.
+
+    ``timezone=auto`` alone would stamp the whole response with the
+    offset in force at request time (DST ignored), so request unixtime
+    and convert epoch -> local standard time ourselves. The fetch range
+    is widened by two days each side (archive dates are interpreted in
+    the requested zone) and rows are filtered to the EPW window
+    ``(start 00:00, end+1day 00:00]``: a full year is then exactly
+    Jan 1 hour 1 .. Dec 31 hour 24, 8760 rows.
+    """
+    from datetime import date, datetime, timedelta
+
+    start_day = date.fromisoformat(start)
+    end_day = date.fromisoformat(end)
+    data = client.archive(
+        lat, lon,
+        (start_day - timedelta(days=2)).isoformat(),
+        (end_day + timedelta(days=2)).isoformat(),
+        hourly=",".join(hourly_vars), timezone="auto", timeformat="unixtime",
+    )
+    hourly, offset = hourly_to_local_standard(
+        data.get("hourly") or {}, data.get("timezone"), start_day.year,
+        fallback_offset_hours=float(data.get("utc_offset_seconds") or 0) / 3600,
+    )
+    window_start = datetime(start_day.year, start_day.month, start_day.day)
+    window_end = datetime(end_day.year, end_day.month, end_day.day) + timedelta(days=1)
+    keep = [
+        i for i, stamp in enumerate(hourly.get("time") or [])
+        if window_start < datetime.fromisoformat(stamp) <= window_end
+    ]
+    filtered = {
+        name: [series[i] for i in keep if i < len(series)]
+        for name, series in hourly.items()
+    }
+    return data, filtered, offset
+
+
+def _convert_hourly_local_standard(data: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite a response's unixtime hourly stamps to local standard time."""
+    hourly = data.get("hourly") or {}
+    times = hourly.get("time") or []
+    if not times or not isinstance(times[0], (int, float)):
+        return data
+    from datetime import datetime, timezone
+
+    year = datetime.fromtimestamp(float(times[0]), tz=timezone.utc).year
+    converted, offset = hourly_to_local_standard(
+        hourly, data.get("timezone"), year,
+        fallback_offset_hours=float(data.get("utc_offset_seconds") or 0) / 3600,
+    )
+    return {**data, "hourly": converted, "utc_offset_seconds": int(offset * 3600),
+            "time_basis": "local standard time (no DST), end-of-interval labels"}
+
+
 def _with_place(data: dict[str, Any], name: str | None) -> dict[str, Any]:
     if name:
         data = {"resolved_location": name, **data}
@@ -141,10 +198,14 @@ def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
     granularity = args.get("granularity", "daily")
     detail = _detail(args)
     if granularity == "hourly":
-        params = {"hourly": ",".join(SIMULATION_HOURLY)}
+        # unixtime + own conversion: timezone=auto ISO stamps would use
+        # the request-time offset for the whole range (DST ignored).
+        params = {"hourly": ",".join(SIMULATION_HOURLY), "timeformat": "unixtime"}
     else:
         params = {"daily": "temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum"}
     data = client.archive(lat, lon, args["start_date"], args["end_date"], timezone="auto", **params)
+    if granularity == "hourly":
+        data = _convert_hourly_local_standard(data)
     if detail == "full":
         keys = ("latitude", "longitude", "timezone", "hourly_units", "hourly", "daily_units", "daily")
         return _with_place({k: data.get(k) for k in keys if k in data}, name)
@@ -184,7 +245,9 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
     lat, lon, name = _loc(args)
     if args.get("start_date") and args.get("end_date"):
         data = client.archive(lat, lon, args["start_date"], args["end_date"],
-                              hourly=",".join(SIMULATION_HOURLY), timezone="auto")
+                              hourly=",".join(SIMULATION_HOURLY), timezone="auto",
+                              timeformat="unixtime")
+        data = _convert_hourly_local_standard(data)
         source = "Open-Meteo archive (ERA5 reanalysis)"
     else:
         days = max(1, min(16, int(args.get("days", 7))))
@@ -247,15 +310,13 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         start, end = f"{year}-01-01", f"{year}-12-31"
     else:
         start, end = args["start_date"], args["end_date"]
-    data = client.archive(lat, lon, start, end,
-                          hourly=",".join(SIMULATION_HOURLY), timezone="auto")
-    hourly = data.get("hourly") or {}
+    data, hourly, offset = _archive_local_standard(lat, lon, start, end, SIMULATION_HOURLY)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     epw = build_epw(
         hourly, city=city, latitude=float(data.get("latitude", lat)),
         longitude=float(data.get("longitude", lon)),
         elevation_m=float(data.get("elevation") or 0),
-        timezone_offset=float(data.get("utc_offset_seconds") or 0) / 3600,
+        timezone_offset=offset,
         source="Open-Meteo archive (ERA5 reanalysis)",
     )
     rows = len(hourly.get("time") or [])
@@ -317,11 +378,12 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
 
     hourly: dict[str, list] = {}
     meta: dict[str, Any] = {}
+    offset = 0.0
     for year in range(start_year, end_year + 1):
-        data = client.archive(lat, lon, f"{year}-01-01", f"{year}-12-31",
-                              hourly=",".join(SIMULATION_HOURLY), timezone="auto")
+        data, year_hourly, offset = _archive_local_standard(
+            lat, lon, f"{year}-01-01", f"{year}-12-31", SIMULATION_HOURLY)
         meta = meta or data
-        for variable, series in (data.get("hourly") or {}).items():
+        for variable, series in year_hourly.items():
             hourly.setdefault(variable, []).extend(series or [])
 
     selected = select_typical_months(hourly)
@@ -332,7 +394,7 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
         typical, city=city, latitude=float(meta.get("latitude", lat)),
         longitude=float(meta.get("longitude", lon)),
         elevation_m=float(meta.get("elevation") or 0),
-        timezone_offset=float(meta.get("utc_offset_seconds") or 0) / 3600,
+        timezone_offset=offset,
         source="Open-Meteo archive (ERA5 reanalysis)",
         comment=(
             f"TMY typical meteorological year generated by open-weather-mcp "

@@ -26,6 +26,24 @@ def _v(series: list | None, i: int, default: float) -> float:
     return float(series[i])
 
 
+def epw_day_hour(moment: datetime) -> tuple[datetime, int]:
+    """EPW (date, hour 1-24) for an end-of-interval timestamp.
+
+    Open-Meteo radiation/precipitation are preceding-hour mean/sum and
+    instantaneous variables sit at the timestamp, so a 12:00 timestamp
+    is EPW hour 12 of that day and 00:00 is hour 24 of the previous day.
+    """
+    if moment.hour == 0:
+        return moment - timedelta(days=1), 24
+    return moment, moment.hour
+
+
+def _format_offset(offset: float) -> str:
+    # Keep fractional zones exact (Nepal +5.75, not 5.8); 1.0 stays "1.0".
+    text = f"{offset:.2f}".rstrip("0")
+    return text + "0" if text.endswith(".") else text
+
+
 def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude: float,
               elevation_m: float, timezone_offset: float, source: str,
               comment: str | None = None) -> str:
@@ -35,7 +53,7 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
     lines = [
         # LOCATION,city,state,country,source,WMO,lat,lon,tz,elev
         # WMO station number unknown for gridded data: 999999 (missing).
-        f"LOCATION,{city},,,Open-Meteo,999999,{latitude:.2f},{longitude:.2f},{timezone_offset:.1f},{elevation_m:.1f}",
+        f"LOCATION,{city},,,Open-Meteo,999999,{latitude:.2f},{longitude:.2f},{_format_offset(timezone_offset)},{elevation_m:.1f}",
         "DESIGN CONDITIONS,0",
         "TYPICAL/EXTREME PERIODS,0",
         "GROUND TEMPERATURES,0",
@@ -44,11 +62,10 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
         "COMMENTS 2,Fields without a source use EPW missing-value codes.",
     ]
     if times:
-        first = datetime.fromisoformat(times[0])
-        # The last timestamp starts the final hour (labelled 24:00 of the
-        # same day), so the data period ends on that date: 12/31 for a
-        # full year, not 1/1 of the next.
-        last = datetime.fromisoformat(times[-1])
+        # Timestamps are end-of-interval labels: a full year runs
+        # Jan 1 01:00 .. Jan 1 (next) 00:00, i.e. EPW dates 1/1..12/31.
+        first, _ = epw_day_hour(datetime.fromisoformat(times[0]))
+        last, _ = epw_day_hour(datetime.fromisoformat(times[-1]))
         lines.append(
             f"DATA PERIODS,1,1,Data,{first:%A},{first.month}/{first.day},{last.month}/{last.day}"
         )
@@ -56,10 +73,10 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
         lines.append("DATA PERIODS,1,1,Data,Sunday,1/1,12/31")
 
     for i, stamp in enumerate(times):
-        # Open-Meteo timestamps mark the start of the hour; EPW labels the end.
-        end = datetime.fromisoformat(stamp) + timedelta(hours=1)
-        hour = end.hour if end.hour else 24
-        day = end - timedelta(hours=1) if end.hour == 0 else end
+        # Timestamp is the end of its interval (radiation/precipitation
+        # are preceding-hour aggregates): label the row by its own
+        # timestamp; 00:00 is hour 24 of the previous day.
+        day, hour = epw_day_hour(datetime.fromisoformat(stamp))
         ghi = _v(hourly.get("shortwave_radiation"), i, MISSING["radiation"])
         dni = _v(hourly.get("direct_normal_irradiance"), i, MISSING["radiation"])
         dhi = _v(hourly.get("diffuse_radiation"), i, MISSING["radiation"])
