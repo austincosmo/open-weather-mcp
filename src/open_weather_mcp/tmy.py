@@ -23,9 +23,8 @@ wind-speed max / mean        2/2
 global horizontal solar      12
 ===========================  ======
 
-The candidate with the lowest weighted score wins the month. Indices
-whose source variable is absent are dropped and the remaining weights
-renormalised, so the selection still works on partial data.
+The candidate with the lowest weighted score wins the month. Each scoring
+index must cover every day of a candidate month.
 
 Known simplifications versus an official TMY3 file: the source here is
 ERA5 reanalysis on a grid cell, not a quality-controlled station record,
@@ -89,6 +88,8 @@ def _complete_months(hourly: dict[str, list]) -> dict[tuple[int, int], list[int]
         key: rows
         for key, rows in _month_rows(hourly).items()
         if len(rows) == MONTH_DAYS[key[1] - 1] * 24
+        and all(_parse(hourly["time"][i]) == datetime(*key, 1) + timedelta(hours=h)
+                for h, i in enumerate(rows, 1))
     }
 
 
@@ -152,28 +153,21 @@ def select_typical_months(hourly: dict[str, list]) -> list[dict[str, Any]]:
 
     selected: list[dict[str, Any]] = []
     for month in range(1, 13):
-        candidates = sorted(year for (year, m) in months if m == month)
+        candidates = sorted(
+            year for (year, m), indices in daily.items()
+            if m == month and all(len(indices.get(index, ())) == MONTH_DAYS[m - 1]
+                                  for index in INDEX_WEIGHTS)
+        )
         if len(candidates) < 2:
             raise ValueError(
                 f"TMY selection needs at least two complete occurrences of "
                 f"month {month}; found {len(candidates)}. Widen the year range."
             )
-        # Keep only indices present for every candidate, so scores are
-        # comparable; weights renormalise over what remains.
-        usable = [
-            index for index in INDEX_WEIGHTS
-            if all(daily[(year, month)].get(index) for year in candidates)
-        ]
-        if not usable:
-            raise ValueError(
-                f"No usable daily indices for month {month}: the hourly data "
-                "lacks temperature, dew point, wind and solar series."
-            )
-        weight_total = sum(INDEX_WEIGHTS[index] for index in usable)
+        weight_total = sum(INDEX_WEIGHTS.values())
         scored: list[tuple[float, int]] = []
         for year in candidates:
             score = 0.0
-            for index in usable:
+            for index in INDEX_WEIGHTS:
                 long_term = [
                     value
                     for other in candidates

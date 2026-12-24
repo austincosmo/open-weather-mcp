@@ -10,6 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from open_weather_mcp import client, tools
 
 
+def archive_rows(times):
+    hourly = {name: [10.0] * len(times) for name in tools.SIMULATION_HOURLY}
+    hourly["surface_pressure"] = [1013.0] * len(times)
+    return {"timezone": "UTC", "hourly": {"time": times, **hourly}}
+
+
 @pytest.mark.parametrize("year, hours, flag", [(2023, 8760, "No"), (2024, 8784, "Yes")])
 def test_actual_year_calendar(monkeypatch, year, hours, flag):
     start = datetime(year, 1, 1, tzinfo=timezone.utc)
@@ -18,7 +24,7 @@ def test_actual_year_calendar(monkeypatch, year, hours, flag):
         assert url == client.ARCHIVE_URL
         assert params["models"] == "era5"
         times = [int((start + timedelta(hours=i)).timestamp()) for i in range(hours + 1)]
-        return {"timezone": "UTC", "hourly": {"time": times}}
+        return archive_rows(times)
 
     monkeypatch.setattr(client, "_get", fake_get)
     result = tools.export_epw_weather({"latitude": 0, "longitude": 0, "year": year})
@@ -37,7 +43,7 @@ def test_actual_year_calendar(monkeypatch, year, hours, flag):
 def test_partial_calendar(monkeypatch, end, hours, flag):
     start = datetime(2024, 2, 28, tzinfo=timezone.utc)
     stamps = [int(start.timestamp()) + i * 3600 for i in range(73)]
-    monkeypatch.setattr(client, "_get", lambda *_: {"timezone": "UTC", "hourly": {"time": stamps}})
+    monkeypatch.setattr(client, "_get", lambda *_: archive_rows(stamps))
     result = tools.export_epw_weather({
         "latitude": 0, "longitude": 0, "start_date": "2024-02-28", "end_date": end,
     })
@@ -57,7 +63,8 @@ def test_archive_boundary_and_provenance(monkeypatch, handler, options):
         assert url == client.ARCHIVE_URL
         assert params["models"] == "era5"
         assert params["start_date"] == "1940-01-01"
-        return {"timezone": "UTC", "hourly": {"time": ["1940-01-01T01:00"]}}
+        return archive_rows([(datetime(1940, 1, 1) + timedelta(hours=h)).isoformat()
+                             for h in range(1, 25)])
 
     monkeypatch.setattr(client, "_get", fake_get)
     result = handler({"latitude": 0, "longitude": 0, "start_date": "1940-01-01",

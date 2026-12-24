@@ -132,3 +132,32 @@ def test_export_tmy_tool_writes_epw(monkeypatch, tmp_path):
     assert "TMY typical meteorological year" in lines[5]
     assert "source years Jan-Dec: 2022,2022" in lines[5]
     assert len(lines[8].split(",")) == 35
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "missing_solar"])
+def test_incomplete_month_cannot_win(defect):
+    hourly = synthetic_years({2021: 0, 2022: 0, 2023: 0})
+    if defect == "duplicate":
+        hourly["time"][1] = hourly["time"][0]
+    else:
+        hourly["shortwave_radiation"][1] = None
+    selected = select_typical_months(hourly)
+    assert selected[0]["candidate_years"] == [2022, 2023]
+    assert selected[1]["candidate_years"] == [2021, 2022, 2023]
+
+
+@pytest.mark.parametrize("defect", ["missing_column", "offset"])
+def test_inconsistent_second_archive_year(monkeypatch, defect):
+    years = iter([synthetic_years({2021: 0}), synthetic_years({2022: 0})])
+
+    def archive(*args, **kwargs):
+        hourly = next(years)
+        second = hourly["time"][0].startswith("2022")
+        if second and defect == "missing_column":
+            del hourly["cloud_cover"]
+        return {"hourly": hourly, "utc_offset_seconds": 3600 if second and defect == "offset" else 0}
+
+    monkeypatch.setattr(tools.client, "archive", archive)
+    with pytest.raises(ValueError, match="cloud_cover|offset"):
+        tools.export_tmy_epw_weather({"latitude": 0, "longitude": 0,
+                                      "start_year": 2021, "end_year": 2022})
