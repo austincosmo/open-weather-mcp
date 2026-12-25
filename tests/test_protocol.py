@@ -1,5 +1,7 @@
 """Exercise session state, notification semantics and cooperative cancellation."""
+import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 
@@ -7,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from open_weather_mcp import operation, server
+from open_weather_mcp import client, operation, server, tools
 from open_weather_mcp.client import OpenMeteoError
 from open_weather_mcp.exports import finish_export
 
@@ -157,21 +159,16 @@ def test_bounded_queue_and_cancelled_queued_call(monkeypatch):
     ("export_tmy_epw_weather", {}),
 ])
 def test_large_inline_exports_fail_before_network(monkeypatch, name, options):
-    from open_weather_mcp import client
-
     monkeypatch.setattr(client, "_get", lambda *_: pytest.fail("unexpected network"))
     session = ready()
     result = session.handle(request("tools/call", {
         "name": name, "arguments": {"location": "上海", **options},
     }))["result"]
     assert result["isError"] and "output_path" in result["content"][0]["text"]
-    assert operation.session.get() is None
     assert session.handle(request("ping"))["result"] == {}
 
 
 def test_result_limit_counts_utf8_and_recovers(monkeypatch):
-    import json
-
     session = ready()
     call = request("tools/call", {"name": "test"})
     # JSON quotes take two bytes. A Han character takes three UTF-8 bytes.
@@ -194,3 +191,41 @@ def test_oversized_tool_errors_are_bounded(monkeypatch):
     monkeypatch.setitem(server.HANDLERS, "test", fail)
     result = ready().handle(request("tools/call", {"name": "test"}))["result"]
     assert result["isError"] and len(result["content"][0]["text"].encode()) < 200
+
+
+@pytest.fixture
+def archive(monkeypatch, tmp_path):
+    def fetch(lat, lon, start, end, **kwargs):
+        begin = datetime.fromisoformat(start).replace(tzinfo=timezone.utc)
+        count = ((datetime.fromisoformat(end).date() - begin.date()).days + 1) * 24
+        hourly = {key: [10] * count for key in kwargs["hourly"].split(",")}
+        hourly["surface_pressure"] = [1013] * count
+        hourly["time"] = [int(begin.timestamp()) + 3600 * i for i in range(count)]
+        return {"timezone": "UTC", "latitude": lat, "longitude": lon, "hourly": hourly}
+
+    monkeypatch.setenv("OPEN_WEATHER_MCP_EXPORT_DIR", str(tmp_path))
+    monkeypatch.setattr(client, "archive", fetch)
+
+
+def test_inline_boundary_and_full_file(archive, tmp_path):
+    session = ready()
+
+    def export(**options):
+        result = session.handle(request("tools/call", {
+            "name": "export_epw_weather",
+            "arguments": {"latitude": 0, "longitude": 0, **options},
+        }))["result"]
+        assert not result["isError"]
+        return json.loads(result["content"][0]["text"])
+
+    data = export(start_date="2024-01-01", end_date="2024-01-31")
+    assert data["hourly_rows"] == 744 and "epw_text" in data
+    data = export(year=2024, output_path="year.epw")
+    assert "epw_text" not in data
+    assert (tmp_path / "year.epw").stat().st_size == data["bytes"] > server.MAX_RESULT_BYTES
+
+
+def test_mcp_schema_only_requires_tmy_path():
+    listing = {t["name"]: t["inputSchema"] for t in tools.public_tool_list()}
+    assert "output_path" in listing["export_tmy_epw_weather"]["required"]
+    assert "output_path" not in tools.SCHEMAS["export_tmy_epw_weather"].get("required", ())

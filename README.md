@@ -143,13 +143,6 @@ MCP tool result text is limited to 256 KiB of UTF-8, including JSON formatting
 inside the text. Oversized results return a tool error without partial data.
 Use `detail: "summary"`, request fewer days or save EPW to a file.
 
-Within one MCP session, repeat TMY exports can reuse complete, validated
-ERA5 years for one hour. Keys include exact coordinates, model, source year
-and the final year used for standard time. The in-memory cache holds up to
-30 years (1 MiB of serialized data per entry) and evicts the least recently
-used first. Partial and oversized years are usable but never cached. A new
-session starts empty. File permissions and overwrite checks run on every call.
-
 - Files go to `~/weather` on the server by default. Set `OPEN_WEATHER_MCP_EXPORT_DIR`
   in the server environment to a private absolute directory without symlinks.
   An empty value disables disk exports. Use a filesystem supporting hard links

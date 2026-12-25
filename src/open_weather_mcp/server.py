@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from . import __version__, operation
 from .client import OpenMeteoError
-from .tools import HANDLERS, public_tool_list
+from .tools import HANDLERS, check_inline_export, public_tool_list
 
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED = (PROTOCOL_VERSION, "2025-06-18", "2024-11-05")
@@ -44,6 +44,7 @@ def _result_text(data: Any) -> str:
 def _call(req_id: Any, name: str, args: Message) -> Message:
     operation.checkpoint()
     try:
+        check_inline_export(name, args)
         data = HANDLERS[name](args)
         text = _result_text(data)
         failed = False
@@ -67,7 +68,6 @@ class Session:
         self.version: str | None = None
         self.ready = False
         self.send = send
-        self.resources = operation.SessionResources()
         self.pending: dict[str | int, Event] = {}
         self.lock = Lock()
         self.worker = ThreadPoolExecutor(max_workers=1) if send else None
@@ -75,14 +75,6 @@ class Session:
     def close(self) -> None:
         if self.worker:
             self.worker.shutdown(wait=True)
-        self.resources.years.clear()
-
-    def _dispatch(self, req_id: str | int, name: str, args: Message) -> Message:
-        token = operation.session.set(self.resources)
-        try:
-            return _call(req_id, name, args)
-        finally:
-            operation.session.reset(token)
 
     def _run(self, req_id: str | int, name: str, args: Message, event: Event,
              token: str | int | None) -> None:
@@ -97,7 +89,7 @@ class Session:
         cancel_ctx = operation.cancelled.set(event)
         progress_ctx = operation.progress.set(notify if token is not None else None)
         try:
-            response = self._dispatch(req_id, name, args)
+            response = _call(req_id, name, args)
             if not event.is_set():
                 send(response)
         except CancelledError:
@@ -177,7 +169,7 @@ class Session:
         if token is not None and type(token) not in (str, int):
             return _error(req_id, -32602, "Invalid progress token")
         if self.worker is None:
-            return self._dispatch(req_id, name, args)
+            return _call(req_id, name, args)
         with self.lock:
             if len(self.pending) >= MAX_PENDING:
                 return _error(req_id, -32000, "Tool queue full. Retry later.")

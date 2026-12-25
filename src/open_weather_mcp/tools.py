@@ -490,15 +490,12 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     """
     validate(args, SCHEMAS["export_epw_weather"])
     target = export_target(args)
+    lat, lon, name = _loc(args)
     if args.get("year"):
         year = int(args["year"])
         start, end = f"{year}-01-01", f"{year}-12-31"
     else:
         start, end = args["start_date"], args["end_date"]
-    if target is None and operation.session.get() is not None:
-        if (date.fromisoformat(end) - date.fromisoformat(start)).days >= 31:
-            raise ValueError("Inline MCP EPW is limited to 31 days. Set output_path to a .epw filename.")
-    lat, lon, name = _loc(args)
     data, hourly, offset = _archive_local_standard(lat, lon, start, end)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     clock = _offset_metadata(data["timezone"], date.fromisoformat(start).year, offset)
@@ -566,9 +563,6 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
             )
         reference_year -= 1
 
-    session = operation.session.get()
-    if session is not None and target is None:
-        raise ValueError("TMY export over MCP requires output_path. Set it to a .epw filename.")
     lat, lon, name = _loc(args)
     hourly: dict[str, list] = {}
     meta: dict[str, Any] = {}
@@ -576,17 +570,12 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     total = end_year - start_year + 2  # annual downloads plus assembly
     for year in range(start_year, end_year + 1):
         operation.report(year - start_year, total)
-        key = (lat, lon, client.ARCHIVE_MODEL, year, end_year)
-        cached = session.years.get(key) if session else None
-        data, year_hourly, year_offset = cached or _archive_local_standard(
+        data, year_hourly, year_offset = _archive_local_standard(
             lat, lon, f"{year}-01-01", f"{year}-12-31", offset_year=end_year)
         if meta and (year_offset != offset or any(
             data.get(k) != meta.get(k) for k in ("latitude", "longitude", "elevation", "timezone")
         )):
             raise ValueError(f"Inconsistent archive site or standard offset in {year}.")
-        operation.checkpoint()
-        if session and cached is None:
-            session.years.put(key, (data, year_hourly, year_offset))
         offset = year_offset
         meta = meta or data
         for variable, series in year_hourly.items():
@@ -788,6 +777,21 @@ for schema in SCHEMAS.values():
     schema["additionalProperties"] = False
 
 HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {t["name"]: t["handler"] for t in TOOLS}
+
+
+def check_inline_export(name: str, args: dict[str, Any]) -> None:
+    """Apply MCP-only limits before geocoding or downloading archive data."""
+    if "output_path" in args:
+        return
+    if name == "export_tmy_epw_weather":
+        raise ValueError("TMY export over MCP requires output_path. Set it to a .epw filename.")
+    if name == "export_epw_weather":
+        validate(args, SCHEMAS[name])
+        if "year" not in args:
+            start, end = (date.fromisoformat(args[k]) for k in ("start_date", "end_date"))
+            if (end - start).days + 1 <= 31:
+                return
+        raise ValueError("Inline MCP EPW is limited to 31 days. Set output_path to a .epw filename.")
 
 
 def public_tool_list() -> list[dict[str, Any]]:
