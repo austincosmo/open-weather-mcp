@@ -15,6 +15,7 @@
 
 ### Weather data and exports
 
+- Add an optional EnergyPlus integration test for actual-year and typical-year EPW exports.
 - Support Chinese city queries and preserve Chinese characters in example EPW filenames.
 - Tool results include source and license credits in `attribution`. Both EPW
   tools preserve them in `COMMENTS 2`. Climate projections identify `models`.
