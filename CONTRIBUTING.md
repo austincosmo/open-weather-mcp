@@ -52,3 +52,12 @@ PyPI before submitting any [MCP Registry metadata](https://modelcontextprotocol.
 Use GitHub authentication for `io.github.kirkzheng01/open-weather-mcp` and
 match that name exactly to the published `mcp-name:` marker. The registry
 is in preview. Recheck its requirements before the first submission.
+
+After Cosmo merges and the owner explicitly approves publishing, pushing a
+`v*` tag such as `v0.2.0` to `kirkzheng01/open-weather-mcp` starts
+`.github/workflows/publish.yml`. The tag must match the package version.
+Only the publish job can request an OIDC token for the `pypi` environment.
+Configure environment reviewers and tag restrictions in GitHub before release.
+The PyPI distribution and future Registry package identifier are
+`epw-weather-mcp`. Keep the command `open-weather-mcp` and Registry server
+name `io.github.kirkzheng01/open-weather-mcp`.

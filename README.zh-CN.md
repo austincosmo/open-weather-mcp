@@ -143,6 +143,10 @@ MCP 工具结果文本按 UTF-8 计量，上限为 256 KiB，包含文本内的 
 
 ## 安装
 
+首次发布到 PyPI 后，可运行 `python -m pip install epw-weather-mcp` 安装。
+命令仍为 `open-weather-mcp`，Python 模块仍为 `open_weather_mcp`。
+也可以直接从 GitHub 或本地源码安装。
+
 ```bash
 pip install git+https://github.com/kirkzheng01/open-weather-mcp.git
 # 或从克隆的仓库安装：

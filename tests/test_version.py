@@ -28,3 +28,14 @@ def test_pypi_readme_has_one_registry_identity_and_portable_links():
     # PyPI does not resolve repository-relative Markdown links.
     for target in re.findall(r"\]\(([^)]+)\)", readme):
         assert target.startswith(("https://", "#", "mailto:")), target
+
+
+def test_pypi_distribution_and_cli_are_distinct():
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    config = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'(?m)^name = "epw-weather-mcp"$', config)
+    assert 'open-weather-mcp = "open_weather_mcp.server:main"' in config
+    for filename in ("README.md", "README.zh-CN.md"):
+        assert "pip install epw-weather-mcp" in (root / filename).read_text(encoding="utf-8")
