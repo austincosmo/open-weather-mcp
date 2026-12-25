@@ -181,6 +181,17 @@ HTTP 429 返回限流提示，不自动重试。错误消息尽量保留限长�
 python3 -m pytest tests/
 ```
 
+### EnergyPlus 集成测试
+
+将环境变量 `ENERGYPLUS_EXE` 设为解压后的
+[EnergyPlus 25.2.0](https://github.com/NatLabRockies/EnergyPlus/releases/tag/v25.2.0)
+可执行文件的完整路径，然后运行 `python3 -m pytest -q tests/test_energyplus.py`。
+未设置该变量时跳过这三项测试。Ubuntu 的 Python 3.12 CI 会下载官方 Linux 发行包并校验 SHA-256。
+
+测试使用模拟的存档响应，无需调用天气 API。两种导出工具将 EPW 写入临时目录，
+然后由 EnergyPlus 逐小时读取平年、闰年和典型年文件，核对日期、小时、干球温度和水平面红外辐射，
+涵盖 2 月 29 日和每天的第 24 小时。测试范围仅限气象文件读取，未验证建筑负荷或天气代表性。
+
 ## 许可证
 
 项目代码采用 [MIT 许可证](LICENSE)。分发代码副本或其中的重要部分时，请保留版权和许可声明。
