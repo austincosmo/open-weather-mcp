@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kirkzheng01/open-weather-mcp",
+  "title": "Open Weather MCP",
+  "description": "Get forecasts, historical weather and typical-year EPW files for building energy simulation.",
+  "repository": {
+    "url": "https://github.com/kirkzheng01/open-weather-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "epw-weather-mcp",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

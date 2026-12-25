@@ -58,6 +58,12 @@ After Cosmo merges and the owner explicitly approves publishing, pushing a
 `.github/workflows/publish.yml`. The tag must match the package version.
 Only the publish job can request an OIDC token for the `pypi` environment.
 Configure environment reviewers and tag restrictions in GitHub before release.
-The PyPI distribution and future Registry package identifier are
+The PyPI distribution and Registry package identifier are
 `epw-weather-mcp`. Keep the command `open-weather-mcp` and Registry server
 name `io.github.kirkzheng01/open-weather-mcp`.
+
+For each release update both versions in the root `server.json` and the
+uvx examples in both READMEs. Run `mcp-publisher validate` from the root.
+Check a clean install from production PyPI and verify the ownership marker
+before submitting a Registry update. Validation alone does not test client
+launch commands. Check that the client can run the documented executable.

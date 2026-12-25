@@ -143,8 +143,14 @@ MCP 工具结果文本按 UTF-8 计量，上限为 256 KiB，包含文本内的 
 
 ## 安装
 
-首次发布到 PyPI 后，可运行 `python -m pip install epw-weather-mcp` 安装。
-命令仍为 `open-weather-mcp`，Python 模块仍为 `open_weather_mcp`。
+运行 `python -m pip install epw-weather-mcp` 安装，然后在 stdio 客户端中运行
+`open-weather-mcp`。0.2.0 的包名和命令名不同，自动把包名当作命令的客户端会启动失败。
+使用 uvx 时请同时指定两者。
+
+```bash
+uvx --from epw-weather-mcp==0.2.0 open-weather-mcp
+```
+
 也可以直接从 GitHub 或本地源码安装。
 
 ```bash

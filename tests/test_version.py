@@ -39,3 +39,19 @@ def test_pypi_distribution_and_cli_are_distinct():
     assert 'open-weather-mcp = "open_weather_mcp.server:main"' in config
     for filename in ("README.md", "README.zh-CN.md"):
         assert "pip install epw-weather-mcp" in (root / filename).read_text(encoding="utf-8")
+
+
+def test_registry_matches_package_version_and_pypi_ownership():
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "server.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == __version__
+    assert manifest["name"] == "io.github.kirkzheng01/open-weather-mcp"
+    marker = f'<!-- mcp-name: {manifest["name"]} -->'
+    assert marker in (root / "README.md").read_text(encoding="utf-8").splitlines()
+    package, = manifest["packages"]
+    assert package["registryType"] == "pypi"
+    assert package["identifier"] == "epw-weather-mcp"
+    assert package["version"] == __version__
+    assert package["transport"]["type"] == "stdio"
