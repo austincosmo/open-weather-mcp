@@ -20,6 +20,7 @@ Issues = "https://github.com/kirkzheng01/open-weather-mcp/issues"
 Changelog = "https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
+epw-weather-mcp = "open_weather_mcp.server:main"
 open-weather-mcp = "open_weather_mcp.server:main"
 
 [tool.setuptools.dynamic]

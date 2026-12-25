@@ -162,3 +162,11 @@ def test_invalid_index_does_not_trigger_fallback(monkeypatch):
 def test_antimeridian():
     assert stations.distance(0, 179.9, 0, -179.9) == pytest.approx(22.24, abs=0.01)
     assert "Region5_Southwest_Pacific" in stations._regions(-15, -179.9)
+
+
+def test_agent_guidance_for_typical_year_downloads():
+    description = next(t["description"] for t in tools.TOOLS if t["name"] == "download_tmy_epw")
+    assert "TMY, TMYx or typical-year EPW" in description
+    assert "always use this tool" in description
+    assert "Do not use web search or shell downloads" in description
+    assert "export_epw_weather" in description

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-[更新日志](CHANGELOG.md) · [v0.2.0 发布说明草稿（英文）](docs/releases/v0.2.0.md)
+[更新日志](CHANGELOG.md) · [v0.2.0 发布说明（英文）](docs/releases/v0.2.0.md)
 
 面向 AI 智能体的开源天气数据 MCP 服务器——实时天气、预报、历史气候数据，
 以及建筑能耗模型真正需要的逐时气象变量。
@@ -144,8 +144,10 @@ MCP 工具结果文本按 UTF-8 计量，上限为 256 KiB，包含文本内的 
 ## 安装
 
 运行 `python -m pip install epw-weather-mcp` 安装，然后在 stdio 客户端中运行
-`open-weather-mcp`。0.2.0 的包名和命令名不同，自动把包名当作命令的客户端会启动失败。
-使用 uvx 时请同时指定两者。
+`open-weather-mcp`。从 0.2.1 起，`epw-weather-mcp` 也会启动同一个服务。
+0.2.1 发布到 PyPI 后，可运行 `uvx epw-weather-mcp@0.2.1`。
+
+使用 0.2.0 时请显式指定命令名。
 
 ```bash
 uvx --from epw-weather-mcp==0.2.0 open-weather-mcp
