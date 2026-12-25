@@ -31,7 +31,7 @@ solar analysis, or just "do I need a jacket".
 | `get_historical_weather` | ERA5 reanalysis for a date range (daily or hourly) |
 | `get_simulation_weather` | Hourly dry-bulb, humidity, dew point, wind, pressure, global/direct/diffuse solar, precipitation, cloud cover + heating/cooling degree-days |
 | `export_epw_weather` | A ready-to-load **EPW** file (8760 h, or 8784 h in leap years) for EnergyPlus / OpenStudio / DesignBuilder |
-| `export_tmy_epw_weather` | A **TMY** typical-year EPW: most typical month of each calendar month selected from a multi-year ERA5 record (Sandia Finkelstein–Schafer method) |
+| `export_tmy_epw_weather` | A **TMY-style** typical-year EPW: most typical month of each calendar month selected from a multi-year ERA5 record (simplified Sandia-style Finkelstein–Schafer ranking, not TMY3) |
 | `get_climate_projection` | Downscaled CMIP6 daily data (1950–2050) for future-climate analysis |
 
 `get_simulation_weather` is the energy-simulation workhorse: give it a site
@@ -48,10 +48,16 @@ EPW missing-value codes.)
 
 `export_tmy_epw_weather` builds the typical year instead: from a
 multi-year ERA5 record (default the last ten complete years) it selects
-the most typical occurrence of each calendar month using the Sandia
-Finkelstein–Schafer statistic over daily dry-bulb, dew-point, wind and
-solar indices — the TMY3 method, with solar carrying half the weight —
-and concatenates them into one 8760-hour EPW. The source year chosen
+the most typical occurrence of each calendar month using a simplified
+Sandia-style Finkelstein–Schafer ranking over daily dry-bulb, dew-point,
+wind and global-solar indices — the original Sandia weights, with
+global solar carrying half the weight — and concatenates them into one
+8760-hour EPW. This is not TMY3: TMY3 splits the solar weight between
+global and direct-normal radiation (5/20 each), ranks the five
+lowest-scoring candidates against the long-term mean and median,
+applies persistence checks, and smooths month boundaries; none of
+those steps is implemented here, so do not label the output TMY3.
+The source year chosen
 for each month is reported in the result and recorded in the file
 header. It is ERA5 grid-cell data, not a station TMY, so prefer a
 prescribed compliance weather file where your jurisdiction has one.
@@ -97,6 +103,16 @@ export before writing. Individual nulls use EPW missing codes. Check
 TMY candidates require complete days for all four scoring variables throughout
 the month and at least two eligible years per month. Source years must share
 the same site metadata and standard offset.
+
+Horizontal infrared is estimated with the Clark & Allen (1978) clear-sky
+emissivity from the dew point, multiplied by the cloud correction
+EnergyPlus applies for opaque sky cover in tenths
+(`1 + 0.0224N − 0.0035N² + 0.00028N³`, emissivity capped at 1).
+Open-Meteo reports total cloud cover, not opaque cover, so total cover
+rounded to tenths is used as a proxy for `N` and written to both EPW
+sky-cover fields. If dry-bulb, dew point or cloud cover is missing, the
+infrared field is the EPW missing code `9999` rather than a clear-sky
+assumption.
 
 Simulation degree-days use valid temperatures only. Compare
 `temperature_coverage.valid_hours` with `expected_hours` before using totals.

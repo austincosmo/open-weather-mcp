@@ -29,6 +29,13 @@
   Midnight precipitation and radiation belong to the preceding hour.
 - Wind direction uses a circular mean. Simulation forecasts request
   missing endpoints for 16-day ranges and report remaining gaps.
+- Horizontal infrared now includes the Clark & Allen cloud-cover
+  correction (total cloud cover rounded to tenths as a proxy for opaque
+  sky cover, emissivity capped at 1); missing cloud cover yields the
+  `9999` missing code instead of a clear-sky estimate. TMY wording now
+  states plainly that selection is a simplified Sandia-style ranking,
+  not TMY3 (no direct-normal index, persistence check or boundary
+  smoothing).
 - EPW metadata records the annual offset policy. TMY applies the final
   record year's offset throughout. Casablanca and El Aaiun use consistent
   annual offsets across different representations of Ramadan clock changes.

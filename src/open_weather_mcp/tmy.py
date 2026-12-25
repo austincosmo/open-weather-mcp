@@ -7,7 +7,7 @@ what building-energy codes and "typical annual energy" studies expect,
 whereas an actual-year EPW (see ``export_epw_weather``) preserves one
 real year's heat waves and cold snaps.
 
-Selection follows the Sandia method used for TMY3: for each calendar
+Selection is a simplified Sandia-style ranking, not TMY3: for each calendar
 month, every candidate month is scored with the Finkelstein-Schafer
 statistic -- the mean absolute difference between the candidate month's
 cumulative distribution function (CDF) and the long-term CDF for that
@@ -26,11 +26,19 @@ global horizontal solar      12
 The candidate with the lowest weighted score wins the month. Each scoring
 index must cover every day of a candidate month.
 
-Known simplifications versus an official TMY3 file: the source here is
-ERA5 reanalysis on a grid cell, not a quality-controlled station record,
-and month boundaries are not smoothed. Treat the result as a defensible
-typical year for a site with no TMY station, not as a code-compliance
-weather file where a jurisdiction prescribes one.
+Known simplifications versus an official TMY3 file: the weights above
+are the original Sandia weights (global solar 12/24, no direct-normal
+index); TMY3 instead splits solar between global and direct-normal
+(5/20 each) with different wind weights, ranks the five lowest-scoring
+candidates by closeness to the long-term mean and median, applies
+persistence checks for runs of warm, cool and low-radiation days, and
+smooths month boundaries over six hours on each side. None of those
+TMY3 steps is implemented here: the lowest weighted score wins
+directly and boundaries are not smoothed. The source is also ERA5
+reanalysis on a grid cell, not a quality-controlled station record.
+Treat the result as a defensible typical year for a site with no TMY
+station, not as a code-compliance weather file where a jurisdiction
+prescribes one, and do not label it TMY3.
 """
 from __future__ import annotations
 

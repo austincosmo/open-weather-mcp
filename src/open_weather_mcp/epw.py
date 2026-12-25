@@ -27,6 +27,30 @@ def _v(series: list | None, i: int, default: float) -> float:
     return float(series[i])
 
 
+def horizontal_infrared(dry_c: float, dew_c: float,
+                        cloud_cover_percent: float) -> float | None:
+    """Horizontal infrared intensity (W/m2), Clark & Allen (1978).
+
+    Clear-sky emissivity from the dew point, multiplied by the cloud
+    correction EnergyPlus applies for opaque sky cover N (tenths):
+    ``1 + 0.0224N - 0.0035N^2 + 0.00028N^3``. Open-Meteo reports total
+    cloud cover, not opaque cover, so its percentage rounded to tenths
+    is used as a proxy for N and the same rounded value is written to
+    both EPW sky-cover fields. Emissivity is capped at 1. Returns None
+    when any input is missing or out of range, so the caller writes the
+    EPW missing code instead of silently assuming a clear sky.
+    """
+    if not all(math.isfinite(v) for v in (dry_c, dew_c, cloud_cover_percent)):
+        return None
+    if not 0 <= cloud_cover_percent <= 100 or dew_c <= -273.15:
+        return None
+    tenths = round(cloud_cover_percent / 10)
+    clear = 0.787 + 0.764 * math.log((dew_c + 273.15) / 273.0)
+    cloud_factor = 1 + 0.0224 * tenths - 0.0035 * tenths ** 2 + 0.00028 * tenths ** 3
+    emissivity = min(1.0, clear * cloud_factor)
+    return emissivity * 5.6697e-8 * (dry_c + 273.15) ** 4
+
+
 def epw_day_hour(moment: datetime) -> tuple[datetime, int]:
     """EPW (date, hour 1-24) for an end-of-interval timestamp.
 
@@ -84,16 +108,13 @@ def build_epw(hourly: dict[str, list], *, city: str, latitude: float, longitude:
         ghi = _v(hourly.get("shortwave_radiation"), i, MISSING["radiation"])
         dni = _v(hourly.get("direct_normal_irradiance"), i, MISSING["radiation"])
         dhi = _v(hourly.get("diffuse_radiation"), i, MISSING["radiation"])
-        # Clark and Allen clear-sky emissivity requires both temperatures.
         dry = _v(hourly.get("temperature_2m"), i, math.nan)
         dew = _v(hourly.get("dew_point_2m"), i, math.nan)
-        infrared = MISSING["radiation"]
-        if math.isfinite(dry) and math.isfinite(dew):
-            emissivity = min(1.0, 0.787 + 0.764 * math.log((dew + 273.15) / 273.0))
-            infrared = emissivity * 5.67e-8 * (dry + 273.15) ** 4
+        cloud = _v(hourly.get("cloud_cover"), i, math.nan)
+        estimate = horizontal_infrared(dry, dew, cloud)
+        infrared = MISSING["radiation"] if estimate is None else estimate
         rain = _v(hourly.get("precipitation"), i, math.nan)
-        cloud = _v(hourly.get("cloud_cover"), i, -1)
-        sky_tenths = round(cloud / 10) if cloud >= 0 else MISSING["sky"]
+        sky_tenths = round(cloud / 10) if math.isfinite(cloud) and cloud >= 0 else MISSING["sky"]
         row = [
             day.year, day.month, day.day, hour, 0,
             "?9?9?9?9E0?9?9*********9*9*9*9*9*9",

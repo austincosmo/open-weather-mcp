@@ -54,8 +54,8 @@ the right choice for:
 It is **not** a TMY (typical meteorological year) file. For "typical"
 annual energy, `export_tmy_epw_weather` builds one: it selects the most
 typical occurrence of each calendar month from a multi-year ERA5 record
-(default the last ten complete years) with the Sandia
-Finkelstein–Schafer method and concatenates them into a single
+(default the last ten complete years) with a simplified Sandia-style
+Finkelstein–Schafer ranking (not TMY3) and concatenates them into a single
 8760-hour EPW, reporting the source year chosen for each month. That
 is ERA5 grid-cell data, not a station TMY — for code compliance, use
 your jurisdiction's prescribed TMY/AMY file where one exists, or
@@ -68,7 +68,9 @@ Populated from ERA5: dry-bulb, dew point, relative humidity, station
 pressure, global/direct-normal/diffuse solar, wind direction and speed,
 total sky cover, liquid precipitation depth. Horizontal infrared is
 estimated from dry-bulb and dew-point temperatures using Clark and Allen
-clear-sky emissivity. If either input is missing, the infrared field is 9999. Fields
+clear-sky emissivity with the EnergyPlus cloud-cover correction
+(total cloud cover rounded to tenths stands in for opaque sky cover).
+If any of those inputs is missing, the infrared field is 9999. Fields
 Open-Meteo does not provide — illuminance, ceiling height, snow,
 aerosol optical depth — carry the standard EPW missing-value codes,
 which simulators accept. Hours are labelled 1–24 as the end of the

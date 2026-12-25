@@ -8,8 +8,10 @@ Usage:
 
 With no years given, the record is the last ten complete years. The
 most typical occurrence of each calendar month in the record is
-selected with the Sandia Finkelstein-Schafer method (the TMY3
-approach) and concatenated into one 8760-hour EPW ready to load in
+selected with a simplified Sandia-style Finkelstein-Schafer ranking
+(original Sandia weights; not TMY3, which adds a direct-normal index,
+persistence checks and boundary smoothing) and concatenated into one
+8760-hour EPW ready to load in
 EnergyPlus / OpenStudio / DesignBuilder. The source year chosen for
 each month is printed and recorded in the file header.
 

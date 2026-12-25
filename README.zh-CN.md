@@ -33,7 +33,7 @@
 | `get_historical_weather` | 指定日期范围的 ERA5 再分析数据（逐日或逐时） |
 | `get_simulation_weather` | 逐时干球温度、相对湿度、露点、风速风向、气压、总/直射/散射太阳辐射、降水、云量 + 采暖/制冷度日数 |
 | `export_epw_weather` | 可直接加载的 **EPW** 文件（平年 8760 小时，闰年 8784 小时），适用于 EnergyPlus / OpenStudio / DesignBuilder |
-| `export_tmy_epw_weather` | **TMY** 典型年 EPW：从多年 ERA5 记录中按 Sandia Finkelstein–Schafer 方法为每个日历月选出最典型的月份 |
+| `export_tmy_epw_weather` | **TMY 风格**典型年 EPW：从多年 ERA5 记录中按简化的 Sandia 风格 Finkelstein–Schafer 排序为每个日历月选出最典型的月份（不是 TMY3） |
 | `get_climate_projection` | 降尺度 CMIP6 逐日数据（1950–2050），用于未来气候分析 |
 
 `get_simulation_weather` 是建筑能耗模拟的主力工具：给出场地和日期范围，
@@ -47,10 +47,13 @@
 没有的字段使用 EPW 缺失值代码填充。）
 
 `export_tmy_epw_weather` 则生成典型年：从多年 ERA5 记录（默认最近
-十个完整年份）中，用 Sandia Finkelstein–Schafer 统计量对逐日干球
-温度、露点、风速与太阳辐射指数评分——即 TMY3 方法，太阳辐射占
-一半权重——为每个日历月选出最典型的月份，拼成一个 8760 小时的
-EPW。每个月选中的来源年份会出现在返回结果中，也会写进文件头。
+十个完整年份）中，用简化的 Sandia 风格 Finkelstein–Schafer 排序对
+逐日干球温度、露点、风速与全球太阳辐射指数评分——采用原始 Sandia
+权重，全球太阳辐射占一半——为每个日历月选出最典型的月份，拼成一个
+8760 小时的 EPW。这不是 TMY3：TMY3 将太阳辐射权重拆分给全球与直射
+辐射（各 5/20），还要对得分最低的五个月份做均值/中位数接近度排序、
+持续性检查和月份边界平滑；这些步骤本工具均未实现，不要把输出称为
+TMY3。每个月选中的来源年份会出现在返回结果中，也会写进文件头。
 这是 ERA5 网格数据，不是气象站 TMY；若当地法规指定了合规气象
 文件，应优先使用指定文件。
 
