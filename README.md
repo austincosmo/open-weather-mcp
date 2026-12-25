@@ -4,7 +4,7 @@
 
 English | [简体中文](https://github.com/kirkzheng01/open-weather-mcp/blob/main/README.zh-CN.md)
 
-[Changelog](https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md) · [Draft v0.2.0 release notes](https://github.com/kirkzheng01/open-weather-mcp/blob/main/docs/releases/v0.2.0.md)
+[Changelog](https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md) · [v0.2.0 release notes](https://github.com/kirkzheng01/open-weather-mcp/blob/main/docs/releases/v0.2.0.md)
 
 Open-source weather data MCP server for AI agents — current conditions,
 forecasts, historical climate data, and hourly weather in the variables a
@@ -196,8 +196,10 @@ Use `detail: "summary"`, request fewer days or save EPW to a file.
 ## Install
 
 Install with `python -m pip install epw-weather-mcp` and configure your stdio
-client to run `open-weather-mcp`. For uvx, specify both names explicitly.
-Clients that assume the package and executable share a name will fail on 0.2.0.
+client to run `open-weather-mcp`. Starting with 0.2.1, `epw-weather-mcp` runs
+the same server. Once 0.2.1 is on PyPI, run it with `uvx epw-weather-mcp@0.2.1`.
+
+For 0.2.0, specify the executable explicitly:
 
 ```bash
 uvx --from epw-weather-mcp==0.2.0 open-weather-mcp

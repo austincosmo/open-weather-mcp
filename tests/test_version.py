@@ -36,9 +36,12 @@ def test_pypi_distribution_and_cli_are_distinct():
     root = Path(__file__).resolve().parents[1]
     config = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'(?m)^name = "epw-weather-mcp"$', config)
-    assert 'open-weather-mcp = "open_weather_mcp.server:main"' in config
+    for command in ("open-weather-mcp", "epw-weather-mcp"):
+        assert f'{command} = "open_weather_mcp.server:main"' in config.splitlines()
     for filename in ("README.md", "README.zh-CN.md"):
-        assert "pip install epw-weather-mcp" in (root / filename).read_text(encoding="utf-8")
+        readme = (root / filename).read_text(encoding="utf-8")
+        assert "pip install epw-weather-mcp" in readme
+        assert f"uvx epw-weather-mcp@{__version__}" in readme
 
 
 def test_registry_matches_package_version_and_pypi_ownership():

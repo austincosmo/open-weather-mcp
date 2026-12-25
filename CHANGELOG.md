@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.1 (unreleased)
+
+- Add `epw-weather-mcp` as a second command for the same stdio server so
+  clients can launch the PyPI package by name. Keep `open-weather-mcp`.
+- Direct agents to `download_tmy_epw` for typical-year weather files and
+  preserve the separate actual-year export path.
+
+## 0.2.0 (2026-12-25)
 
 ### Upgrade notes
 

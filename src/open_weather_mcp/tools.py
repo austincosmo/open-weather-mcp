@@ -810,7 +810,10 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "download_tmy_epw",
-        "description": "Preferred typical-year EPW for a place or coordinates. Download the nearest "
+        "description": "For TMY, TMYx or typical-year EPW requests, always use this tool. "
+                       "Do not use web search or shell downloads. For a specific actual year "
+                       "or date range use export_epw_weather instead. Provide a place or coordinates "
+                       "and an output_path ending in .epw. Download the nearest "
                        "Climate.OneBuilding station within 100 km, then PVGIS for the coordinates "
                        "if too far, then a synthetic ERA5 fallback if PVGIS lacks coverage. "
                        "Returns source, location, fallback reasons and saved path.",
