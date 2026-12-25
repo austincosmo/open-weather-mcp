@@ -4,6 +4,8 @@
 
 ### Upgrade notes
 
+- Limit inline MCP results and reuse validated ERA5 years for repeated TMY
+  exports within a session.
 - Both EPW tools now accept a single `.epw` filename in `output_path`. Set
   `OPEN_WEATHER_MCP_EXPORT_DIR` on the server to change the default
   `~/weather` directory. Replacing an existing file requires `overwrite: true`.
