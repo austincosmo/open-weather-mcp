@@ -35,7 +35,7 @@ def export_target(args: dict[str, Any]) -> Path | None:
         raise ValueError("output_path must be a single .epw filename without directories.")
     configured = os.environ.get("OPEN_WEATHER_MCP_EXPORT_DIR", "~/weather")
     if not configured.strip():
-        raise ValueError("File export is disabled. Omit output_path for inline EPW text.")
+        raise ValueError("File export is disabled. Check OPEN_WEATHER_MCP_EXPORT_DIR.")
     root = Path(configured).expanduser()
     if not root.is_absolute() or root.is_symlink() or root.resolve() != root:
         raise ValueError("OPEN_WEATHER_MCP_EXPORT_DIR must be an absolute, non-symlink directory.")

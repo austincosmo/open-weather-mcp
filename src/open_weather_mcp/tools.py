@@ -40,7 +40,7 @@ DETAIL_PROP = {
     "type": "string", "enum": ["summary", "full"],
     "description": "Output size (default 'summary'): compact aggregates that "
                    "keep agent token cost low. Use 'full' for the full hourly/"
-                   "daily series.",
+                   "daily series. MCP result text is limited to 256 KiB.",
 }
 
 # Variables whose mean is meaningless (codes / flags): min/max only.
@@ -485,8 +485,8 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
 
     Give a full `year` for an actual-year file (8760 or 8784 hours) from ERA5, or a
     start_date/end_date range of at most one year. With `output_path` the
-    file is written in the configured export directory and only a summary is returned (a full year is
-    ~700 KB of text); without it, EPW text is returned inline.
+    file is written in the configured export directory and only a summary
+    is returned. MCP permits inline text for at most 31 days.
     """
     validate(args, SCHEMAS["export_epw_weather"])
     target = export_target(args)
@@ -658,7 +658,7 @@ def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
 
 
 EXPORT_PROPS = {
-    "output_path": {"type": "string", "description": "Single .epw filename in the configured export directory. Omit for inline text."},
+    "output_path": {"type": "string", "description": "Single .epw filename in the configured export directory. Required for TMY and actual-year ranges over 31 days."},
     "overwrite": {"type": "boolean", "default": False, "description": "Replace an existing EPW only with explicit user approval."},
 }
 
@@ -728,8 +728,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Generate an EPW weather file for building energy simulation software "
                        "(EnergyPlus, OpenStudio, DesignBuilder, IES-VE). Give a full year for an "
                        "actual-year EPW (8760 hours, 8784 in leap years) from ERA5 reanalysis, or a range up to one year. Set "
-                       "output_path to a .epw filename in the configured export directory (recommended for "
-                       "a full year); otherwise EPW text is returned inline.",
+                       "output_path to a .epw filename in the configured export directory. "
+                       "Inline output is limited to 31 days and 256 KiB.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "Full historical year, e.g. 2025 (8760 hours)."},
@@ -748,9 +748,7 @@ TOOLS: list[dict[str, Any]] = [
                        "Finkelstein-Schafer ranking (not TMY3: no direct-normal index, "
                        "persistence check or boundary smoothing) "
                        "and concatenated into one 8760-hour year. Use for typical annual "
-                       "energy; use export_epw_weather for a specific actual year. Set "
-                       "output_path to a .epw filename in the configured export directory "
-                       "(recommended); otherwise EPW text is returned inline.",
+                       "energy. Requires output_path in the configured export directory.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "First record year (default: end_year - 9)."},
@@ -781,5 +779,24 @@ for schema in SCHEMAS.values():
 HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {t["name"]: t["handler"] for t in TOOLS}
 
 
+def check_inline_export(name: str, args: dict[str, Any]) -> None:
+    """Apply MCP-only limits before geocoding or downloading archive data."""
+    if "output_path" in args:
+        return
+    if name == "export_tmy_epw_weather":
+        raise ValueError("TMY export over MCP requires output_path. Set it to a .epw filename.")
+    if name == "export_epw_weather":
+        validate(args, SCHEMAS[name])
+        if "year" not in args:
+            start, end = (date.fromisoformat(args[k]) for k in ("start_date", "end_date"))
+            if (end - start).days + 1 <= 31:
+                return
+        raise ValueError("Inline MCP EPW is limited to 31 days. Set output_path to a .epw filename.")
+
+
 def public_tool_list() -> list[dict[str, Any]]:
-    return [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
+    listing = [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
+    for tool in listing:
+        if tool["name"] == "export_tmy_epw_weather":
+            tool["inputSchema"] = {**tool["inputSchema"], "required": ["output_path"]}
+    return listing

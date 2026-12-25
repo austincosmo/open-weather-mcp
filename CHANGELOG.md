@@ -4,6 +4,8 @@
 
 ### Upgrade notes
 
+- MCP tool text is limited to 256 KiB. Set `output_path` for all TMY exports
+  and actual-year EPWs longer than 31 days. Direct Python calls are unchanged.
 - Both EPW tools now accept a single `.epw` filename in `output_path`. Set
   `OPEN_WEATHER_MCP_EXPORT_DIR` on the server to change the default
   `~/weather` directory. Replacing an existing file requires `overwrite: true`.

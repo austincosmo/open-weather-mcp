@@ -134,7 +134,14 @@ to save a file.
 
 For both export tools, pass a filename such as `"output_path": "berlin-2024.epw"`.
 Absolute paths and subdirectories are no longer accepted. The server returns the
-saved path. Omit `output_path` for inline text.
+saved path. **MCP requires `output_path` for all TMY exports and actual-year
+exports longer than 31 days.** Shorter ranges (including 31 days) can omit
+it for inline text. The server rejects longer inline requests before
+geocoding or archive access. Direct Python calls still support full inline EPW.
+
+MCP tool result text is limited to 256 KiB of UTF-8, including JSON formatting
+inside the text. Oversized results return a tool error without partial data.
+Use `detail: "summary"`, request fewer days or save EPW to a file.
 
 - Files go to `~/weather` on the server by default. Set `OPEN_WEATHER_MCP_EXPORT_DIR`
   in the server environment to a private absolute directory without symlinks.

@@ -9,11 +9,12 @@ from typing import Any, Callable
 
 from . import __version__, operation
 from .client import OpenMeteoError
-from .tools import HANDLERS, public_tool_list
+from .tools import HANDLERS, check_inline_export, public_tool_list
 
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED = (PROTOCOL_VERSION, "2025-06-18", "2024-11-05")
 MAX_PENDING = 8
+MAX_RESULT_BYTES = 256 * 1024
 MAX_FRAME_BYTES = 1024 * 1024
 Message = dict[str, Any]
 
@@ -26,11 +27,26 @@ def _error(req_id: Any, code: int, message: str) -> Message:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
+def _result_text(data: Any) -> str:
+    # Stop encoding large arrays as soon as the UTF-8 budget is exhausted.
+    buf = bytearray()
+    for part in json.JSONEncoder(ensure_ascii=False, allow_nan=False).iterencode(data):
+        chunk = part.encode("utf-8")
+        if len(buf) + len(chunk) > MAX_RESULT_BYTES:
+            raise ValueError(
+                "Tool result exceeds 256 KiB. Request a shorter range, use summary "
+                "detail, reduce count or specify output_path for EPW exports."
+            )
+        buf.extend(chunk)
+    return buf.decode("utf-8")
+
+
 def _call(req_id: Any, name: str, args: Message) -> Message:
     operation.checkpoint()
     try:
+        check_inline_export(name, args)
         data = HANDLERS[name](args)
-        text = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        text = _result_text(data)
         failed = False
     except CancelledError:
         raise
@@ -40,6 +56,8 @@ def _call(req_id: Any, name: str, args: Message) -> Message:
         text, failed = "Error: Could not publish the EPW. Check the export directory and filename.", True
     except Exception:
         return _error(req_id, -32603, "Internal tool error")
+    if failed and len(text.encode("utf-8", errors="replace")) > MAX_RESULT_BYTES:
+        text = "Error: Tool error exceeds 256 KiB. Check arguments and retry."
     return _result(req_id, {"content": [{"type": "text", "text": text}], "isError": failed})
 
 
