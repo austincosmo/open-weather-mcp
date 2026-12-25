@@ -195,6 +195,10 @@ Use `detail: "summary"`, request fewer days or save EPW to a file.
 
 ## Install
 
+After the first PyPI release, install with `python -m pip install epw-weather-mcp`.
+The executable remains `open-weather-mcp` and the Python module remains
+`open_weather_mcp`. To install directly from GitHub or a checkout, use
+
 ```bash
 pip install git+https://github.com/kirkzheng01/open-weather-mcp.git
 # or, from a clone:
