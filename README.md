@@ -225,6 +225,21 @@ reason when available. File publication is never retried automatically.
 python3 -m pytest tests/
 ```
 
+### EnergyPlus integration
+
+Set `ENERGYPLUS_EXE` to the full path of an extracted
+[EnergyPlus 25.2.0](https://github.com/NatLabRockies/EnergyPlus/releases/tag/v25.2.0)
+executable and run `python3 -m pytest -q tests/test_energyplus.py`.
+Without this variable the three cases skip. Ubuntu CI with Python 3.12
+downloads the official Linux archive and verifies its SHA-256.
+
+The tests use synthetic archive responses without API calls. Both exporters
+write EPWs in temporary directories. A weather-only EnergyPlus run checks
+every hour of a common year, a leap year and a typical year, including
+February 29, hour 24, dry-bulb temperature and horizontal infrared.
+These checks cover file ingestion only, leaving building loads and the
+representativeness of the selected weather outside their scope.
+
 ## License
 
 The [MIT license](LICENSE) covers this project's code. Keep its copyright
