@@ -149,3 +149,48 @@ def test_bounded_queue_and_cancelled_queued_call(monkeypatch):
         session.close()
     assert invoked == [{}]
     assert [reply["id"] for reply in messages] == [10]
+
+
+@pytest.mark.parametrize("name, options", [
+    ("export_epw_weather", {"year": 2024}),
+    ("export_epw_weather", {"start_date": "2024-01-01", "end_date": "2024-02-01"}),
+    ("export_tmy_epw_weather", {}),
+])
+def test_large_inline_exports_fail_before_network(monkeypatch, name, options):
+    from open_weather_mcp import client
+
+    monkeypatch.setattr(client, "_get", lambda *_: pytest.fail("unexpected network"))
+    session = ready()
+    result = session.handle(request("tools/call", {
+        "name": name, "arguments": {"location": "上海", **options},
+    }))["result"]
+    assert result["isError"] and "output_path" in result["content"][0]["text"]
+    assert operation.session.get() is None
+    assert session.handle(request("ping"))["result"] == {}
+
+
+def test_result_limit_counts_utf8_and_recovers(monkeypatch):
+    import json
+
+    session = ready()
+    call = request("tools/call", {"name": "test"})
+    # JSON quotes take two bytes. A Han character takes three UTF-8 bytes.
+    payload = "中" + "x" * (server.MAX_RESULT_BYTES - 5)
+    monkeypatch.setitem(server.HANDLERS, "test", lambda _: payload)
+    text = session.handle(call)["result"]["content"][0]["text"]
+    assert len(text.encode()) == server.MAX_RESULT_BYTES and json.loads(text) == payload
+    payload += "x"
+    result = session.handle(call)["result"]
+    assert result["isError"] and "256 KiB" in result["content"][0]["text"]
+    assert "中" not in result["content"][0]["text"]
+    payload = "ok"
+    assert not session.handle(call)["result"]["isError"]
+
+
+def test_oversized_tool_errors_are_bounded(monkeypatch):
+    def fail(_):
+        raise ValueError("中" * server.MAX_RESULT_BYTES)
+
+    monkeypatch.setitem(server.HANDLERS, "test", fail)
+    result = ready().handle(request("tools/call", {"name": "test"}))["result"]
+    assert result["isError"] and len(result["content"][0]["text"].encode()) < 200

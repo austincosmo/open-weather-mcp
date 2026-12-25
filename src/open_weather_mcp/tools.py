@@ -40,7 +40,7 @@ DETAIL_PROP = {
     "type": "string", "enum": ["summary", "full"],
     "description": "Output size (default 'summary'): compact aggregates that "
                    "keep agent token cost low. Use 'full' for the full hourly/"
-                   "daily series.",
+                   "daily series. MCP result text is limited to 256 KiB.",
 }
 
 # Variables whose mean is meaningless (codes / flags): min/max only.
@@ -485,17 +485,20 @@ def export_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
 
     Give a full `year` for an actual-year file (8760 or 8784 hours) from ERA5, or a
     start_date/end_date range of at most one year. With `output_path` the
-    file is written in the configured export directory and only a summary is returned (a full year is
-    ~700 KB of text); without it, EPW text is returned inline.
+    file is written in the configured export directory and only a summary
+    is returned. MCP permits inline text for at most 31 days.
     """
     validate(args, SCHEMAS["export_epw_weather"])
     target = export_target(args)
-    lat, lon, name = _loc(args)
     if args.get("year"):
         year = int(args["year"])
         start, end = f"{year}-01-01", f"{year}-12-31"
     else:
         start, end = args["start_date"], args["end_date"]
+    if target is None and operation.session.get() is not None:
+        if (date.fromisoformat(end) - date.fromisoformat(start)).days >= 31:
+            raise ValueError("Inline MCP EPW is limited to 31 days. Set output_path to a .epw filename.")
+    lat, lon, name = _loc(args)
     data, hourly, offset = _archive_local_standard(lat, lon, start, end)
     city = (name or f"{lat:.2f}_{lon:.2f}").split(",")[0]
     clock = _offset_metadata(data["timezone"], date.fromisoformat(start).year, offset)
@@ -563,6 +566,9 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
             )
         reference_year -= 1
 
+    session = operation.session.get()
+    if session is not None and target is None:
+        raise ValueError("TMY export over MCP requires output_path. Set it to a .epw filename.")
     lat, lon, name = _loc(args)
     hourly: dict[str, list] = {}
     meta: dict[str, Any] = {}
@@ -570,12 +576,17 @@ def export_tmy_epw_weather(args: dict[str, Any]) -> dict[str, Any]:
     total = end_year - start_year + 2  # annual downloads plus assembly
     for year in range(start_year, end_year + 1):
         operation.report(year - start_year, total)
-        data, year_hourly, year_offset = _archive_local_standard(
+        key = (lat, lon, client.ARCHIVE_MODEL, year, end_year)
+        cached = session.years.get(key) if session else None
+        data, year_hourly, year_offset = cached or _archive_local_standard(
             lat, lon, f"{year}-01-01", f"{year}-12-31", offset_year=end_year)
         if meta and (year_offset != offset or any(
             data.get(k) != meta.get(k) for k in ("latitude", "longitude", "elevation", "timezone")
         )):
             raise ValueError(f"Inconsistent archive site or standard offset in {year}.")
+        operation.checkpoint()
+        if session and cached is None:
+            session.years.put(key, (data, year_hourly, year_offset))
         offset = year_offset
         meta = meta or data
         for variable, series in year_hourly.items():
@@ -658,7 +669,7 @@ def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
 
 
 EXPORT_PROPS = {
-    "output_path": {"type": "string", "description": "Single .epw filename in the configured export directory. Omit for inline text."},
+    "output_path": {"type": "string", "description": "Single .epw filename in the configured export directory. Required for TMY and actual-year ranges over 31 days."},
     "overwrite": {"type": "boolean", "default": False, "description": "Replace an existing EPW only with explicit user approval."},
 }
 
@@ -728,8 +739,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Generate an EPW weather file for building energy simulation software "
                        "(EnergyPlus, OpenStudio, DesignBuilder, IES-VE). Give a full year for an "
                        "actual-year EPW (8760 hours, 8784 in leap years) from ERA5 reanalysis, or a range up to one year. Set "
-                       "output_path to a .epw filename in the configured export directory (recommended for "
-                       "a full year); otherwise EPW text is returned inline.",
+                       "output_path to a .epw filename in the configured export directory. "
+                       "Inline output is limited to 31 days and 256 KiB.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "Full historical year, e.g. 2025 (8760 hours)."},
@@ -748,9 +759,7 @@ TOOLS: list[dict[str, Any]] = [
                        "Finkelstein-Schafer ranking (not TMY3: no direct-normal index, "
                        "persistence check or boundary smoothing) "
                        "and concatenated into one 8760-hour year. Use for typical annual "
-                       "energy; use export_epw_weather for a specific actual year. Set "
-                       "output_path to a .epw filename in the configured export directory "
-                       "(recommended); otherwise EPW text is returned inline.",
+                       "energy. Requires output_path in the configured export directory.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_year": {"type": "integer", "minimum": 1940, "maximum": 9998, "description": "First record year (default: end_year - 9)."},
@@ -782,4 +791,8 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {t["name"]: t[
 
 
 def public_tool_list() -> list[dict[str, Any]]:
-    return [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
+    listing = [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
+    for tool in listing:
+        if tool["name"] == "export_tmy_epw_weather":
+            tool["inputSchema"] = {**tool["inputSchema"], "required": ["output_path"]}
+    return listing
