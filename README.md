@@ -7,7 +7,7 @@ English | [简体中文](https://github.com/kirkzheng01/open-weather-mcp/blob/ma
 [![PyPI](https://img.shields.io/pypi/v/epw-weather-mcp)](https://pypi.org/project/epw-weather-mcp/)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kirkzheng01%2Fopen--weather--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kirkzheng01/open-weather-mcp)
 [![CI](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml/badge.svg)](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/kirkzheng01/open-weather-mcp/blob/main/LICENSE)
 [Changelog](https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md) · [v0.2.1 release](https://github.com/kirkzheng01/open-weather-mcp/releases/tag/v0.2.1)
 
 Open-source weather data MCP server for AI agents — current conditions,

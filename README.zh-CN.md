@@ -5,7 +5,7 @@
 [![PyPI](https://img.shields.io/pypi/v/epw-weather-mcp)](https://pypi.org/project/epw-weather-mcp/)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kirkzheng01%2Fopen--weather--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kirkzheng01/open-weather-mcp)
 [![CI](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml/badge.svg)](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/kirkzheng01/open-weather-mcp/blob/main/LICENSE)
 [更新日志](CHANGELOG.md) · [v0.2.1 发布](https://github.com/kirkzheng01/open-weather-mcp/releases/tag/v0.2.1)
 
 面向 AI 智能体的开源天气数据 MCP 服务器——实时天气、预报、历史气候数据，
@@ -304,7 +304,7 @@ python3 -m pytest tests/
 
 ## 许可证
 
-项目代码采用 [MIT 许可证](LICENSE)。分发代码副本或其中的重要部分时，请保留版权和许可声明。
+项目代码采用 [MIT 许可证](https://github.com/kirkzheng01/open-weather-mcp/blob/main/LICENSE)。分发代码副本或其中的重要部分时，请保留版权和许可声明。
 
 本服务调用 Open-Meteo 的**免费接口，仅限非商业用途，且有调用限额**。
 部署前请查看[使用条款](https://open-meteo.com/en/terms)。
