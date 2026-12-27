@@ -4,7 +4,11 @@
 
 English | [简体中文](https://github.com/kirkzheng01/open-weather-mcp/blob/main/README.zh-CN.md)
 
-[Changelog](https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md) · [v0.2.0 release notes](https://github.com/kirkzheng01/open-weather-mcp/blob/main/docs/releases/v0.2.0.md)
+[![PyPI](https://img.shields.io/pypi/v/epw-weather-mcp)](https://pypi.org/project/epw-weather-mcp/)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kirkzheng01%2Fopen--weather--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kirkzheng01/open-weather-mcp)
+[![CI](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml/badge.svg)](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[Changelog](https://github.com/kirkzheng01/open-weather-mcp/blob/main/CHANGELOG.md) · [v0.2.1 release](https://github.com/kirkzheng01/open-weather-mcp/releases/tag/v0.2.1)
 
 Open-source weather data MCP server for AI agents — current conditions,
 forecasts, historical climate data, and hourly weather in the variables a
@@ -238,6 +242,22 @@ claude mcp add open-weather -- uvx epw-weather-mcp
 
 Add `--scope user` to make it available in every project instead of only
 the current one. Check it with `claude mcp list`, or `/mcp` in a session.
+
+### Codex
+
+```bash
+codex mcp add open-weather -- uvx epw-weather-mcp
+```
+
+This writes a `[mcp_servers.open-weather]` table to `~/.codex/config.toml`
+(shared by the Codex CLI, IDE extension, and ChatGPT desktop app). Or add
+it by hand:
+
+```toml
+[mcp_servers.open-weather]
+command = "uvx"
+args = ["epw-weather-mcp"]
+```
 
 ### Claude Desktop
 

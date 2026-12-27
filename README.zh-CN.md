@@ -2,7 +2,11 @@
 
 [English](README.md) | 简体中文
 
-[更新日志](CHANGELOG.md) · [v0.2.0 发布说明（英文）](docs/releases/v0.2.0.md)
+[![PyPI](https://img.shields.io/pypi/v/epw-weather-mcp)](https://pypi.org/project/epw-weather-mcp/)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.kirkzheng01%2Fopen--weather--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.kirkzheng01/open-weather-mcp)
+[![CI](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml/badge.svg)](https://github.com/kirkzheng01/open-weather-mcp/actions/workflows/mirror.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[更新日志](CHANGELOG.md) · [v0.2.1 发布](https://github.com/kirkzheng01/open-weather-mcp/releases/tag/v0.2.1)
 
 面向 AI 智能体的开源天气数据 MCP 服务器——实时天气、预报、历史气候数据，
 以及建筑能耗模型真正需要的逐时气象变量。
@@ -186,6 +190,21 @@ claude mcp add open-weather -- uvx epw-weather-mcp
 
 加 `--scope user` 可在所有项目中使用，否则只对当前项目生效。
 用 `claude mcp list` 或会话里的 `/mcp` 检查是否已连接。
+
+### Codex
+
+```bash
+codex mcp add open-weather -- uvx epw-weather-mcp
+```
+
+这会把 `[mcp_servers.open-weather]` 写入 `~/.codex/config.toml`
+（Codex CLI、IDE 扩展和 ChatGPT 桌面版共用）。也可以手动添加：
+
+```toml
+[mcp_servers.open-weather]
+command = "uvx"
+args = ["epw-weather-mcp"]
+```
 
 ### Claude Desktop
 
