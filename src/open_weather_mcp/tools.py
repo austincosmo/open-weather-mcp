@@ -19,7 +19,7 @@ from .epw import build_epw
 from .exports import export_target, finish_export
 from .validation import validate
 from .observations import BOUNDS, check_columns, quality_report, validate_values, validate_window
-from .timezones import hourly_to_local_standard, offset_policy
+from .timezones import hourly_to_local_standard, offset_policy, standard_offset_hours
 from .tmy import assemble_typical_year, select_typical_months
 
 LOCATION_PROPS = {
@@ -65,11 +65,59 @@ def _wind_mean(values: list[float]) -> float | None:
     return round(math.degrees(math.atan2(y, x)), 2) % 360
 
 
+MAX_RESULT_BYTES = 256 * 1024
+_PERIODS = {10: "day", 7: "month", 4: "year"}
+_LABELS = {10: "daily_summary", 7: "monthly_summary", 4: "annual_summary"}
+
+
+def _summary_key(args: dict[str, Any], *, hourly: bool = False) -> int:
+    """Budget for statistics, repeated column names, units and metadata before I/O."""
+    if "start_date" not in args:
+        return 7 if args.get("days", 7) + args.get("past_days", 0) > 62 else 10
+    if _detail(args) == "full":
+        return 10
+    start, end = (date.fromisoformat(args[k]) for k in ("start_date", "end_date"))
+    days = (end - start).days + 1
+    years = end.year - start.year + 1
+    months = (years - 1) * 12 + end.month - start.month + 1
+    key, rows = (10, days) if days <= 62 else (7, months)
+    if months > 60:
+        key, rows = 4, years
+    models = args.get("models", "").split(",")
+    columns = len(SIMULATION_HOURLY) if hourly else 6 * len(models)
+    suffixes = 6 * sum(len(model.encode()) for model in models) if len(models) > 1 else 0
+    if 4096 + rows * (32 + columns * 96 + suffixes) > MAX_RESULT_BYTES:
+        raise ValueError("Estimated summary exceeds 256 KiB. Request fewer models or a shorter range.")
+    return key
+
+
+def _fixed_daily(fetch: Callable[..., dict[str, Any]], lat: float, lon: float,
+                 start: str, end: str, daily: str, **params: Any) -> dict[str, Any]:
+    # Only use auto to discover the IANA name. Discard the probe's daily values.
+    probe = fetch(lat, lon, start, start, daily="temperature_2m_mean", timezone="auto", **params)
+    zone = probe.get("timezone")
+    offset = standard_offset_hours(zone, date.fromisoformat(start).year)
+    # Etc/GMT uses reversed signs. Fractional offsets need a non-DST reference zone.
+    fixed = f"Etc/GMT{-int(offset):+d}" if offset else "GMT"
+    if not offset.is_integer():
+        fixed = {-9.5: "Pacific/Marquesas", 3.5: "Asia/Tehran", 4.5: "Asia/Kabul",
+                 5.5: "Asia/Kolkata", 5.75: "Asia/Kathmandu", 6.5: "Asia/Yangon",
+                 8.75: "Australia/Eucla", 9.5: "Australia/Darwin"}.get(offset)
+        if not fixed:
+            raise ValueError(f"No fixed daily timezone for {zone} at UTC{offset:+g}.")
+    operation.checkpoint()
+    data = fetch(lat, lon, start, end, daily=daily, timezone=fixed, **params)
+    seconds = int(offset * 3600)
+    if data.get("utc_offset_seconds", seconds) != seconds:
+        raise ValueError(f"Provider did not apply the requested standard offset for {zone}.")
+    return {**data, "timezone": zone, "utc_offset_seconds": seconds, "time_basis": "local standard time"}
+
+
 def _aggregate(series: dict[str, Any], key_len: int) -> list[dict[str, Any]]:
     """Collapse a time series into per-period min/max/mean rows.
 
     ``key_len`` 10 groups hourly rows by day (YYYY-MM-DD), 7 groups daily
-    rows by month (YYYY-MM). Precipitation also gets a period sum, since
+    rows by month (YYYY-MM), 4 by year. Precipitation also gets a period sum, since
     a mean hourly rate hides the total an agent usually wants.
     """
     times = series.get("time") or []
@@ -100,7 +148,7 @@ def _aggregate(series: dict[str, Any], key_len: int) -> list[dict[str, Any]]:
                 stats["mean"] = _wind_mean(values)
             elif var not in _CODE_VARS:
                 stats["mean"] = round(sum(values) / len(values), 2)
-            if var in ("precipitation", "precipitation_sum"):
+            if var == "precipitation" or var.startswith("precipitation_sum"):
                 stats["sum"] = round(sum(values), 2)
             row[var] = stats
         rows.append(row)
@@ -347,14 +395,15 @@ def get_forecast(args: dict[str, Any]) -> dict[str, Any]:
 
 def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
     validate(args, SCHEMAS["get_historical_weather"])
+    key = _summary_key(args, hourly=args.get("granularity") == "hourly")
     lat, lon, name = _loc(args)
     granularity = args.get("granularity", "daily")
     detail = _detail(args)
     if granularity == "hourly":
         data = _archive_hours(lat, lon, args["start_date"], args["end_date"])
     else:
-        data = client.archive(
-            lat, lon, args["start_date"], args["end_date"], timezone="auto",
+        data = _fixed_daily(
+            client.archive, lat, lon, args["start_date"], args["end_date"],
             daily="temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_max,shortwave_radiation_sum",
         )
     if detail == "full":
@@ -362,22 +411,21 @@ def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
                 "time_basis", "utc_offset_seconds")
         return _with_place({"model": client.ARCHIVE_MODEL, **{k: data[k] for k in keys if k in data}}, name)
     base = {k: data.get(k) for k in ("latitude", "longitude", "timezone")}
-    base["model"] = client.ARCHIVE_MODEL
+    base.update(model=client.ARCHIVE_MODEL, time_basis=data["time_basis"],
+                utc_offset_seconds=data["utc_offset_seconds"])
     if granularity == "hourly":
         hourly = data.get("hourly") or {}
         rows = len(hourly.get("time") or [])
-        # Beyond ~2 months even per-day rows are token-heavy: go monthly.
-        key, label = (7, "monthly_summary") if rows > 62 * 24 else (10, "daily_summary")
+        label = _LABELS[key]
         return _with_place({
             "detail": "summary", **base, "hourly_units": data.get("hourly_units"),
-            "time_basis": data["time_basis"], "utc_offset_seconds": data["utc_offset_seconds"],
             "hourly_rows": rows,
             label: _aggregate(hourly, key),
-            "note": f"Per-{'month' if key == 7 else 'day'} min/max/mean of the hourly series; "
+            "note": f"Per-{_PERIODS[key]} min/max/mean of the hourly series; "
                     "pass detail='full' for hourly rows.",
         }, name)
     daily = data.get("daily") or {}
-    if len(daily.get("time") or []) <= 62:
+    if key == 10:
         return _with_place({
             "detail": "summary", **base,
             "daily_units": data.get("daily_units"), "daily": daily,
@@ -385,8 +433,8 @@ def get_historical_weather(args: dict[str, Any]) -> dict[str, Any]:
     return _with_place({
         "detail": "summary", **base, "daily_units": data.get("daily_units"),
         "daily_rows": len(daily.get("time") or []),
-        "monthly_summary": _aggregate(daily, 7),
-        "note": "Per-month min/max/mean of the daily series; pass detail='full' for raw daily rows.",
+        _LABELS[key]: _aggregate(daily, key),
+        "note": f"Per-{_PERIODS[key]} min/max/mean of the daily series; pass detail='full' for raw daily rows.",
     }, name)
 
 
@@ -397,6 +445,7 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
     (ERA5 reanalysis) when start_date/end_date are given.
     """
     validate(args, SCHEMAS["get_simulation_weather"])
+    key = _summary_key(args, hourly=True)
     lat, lon, name = _loc(args)
     historical = bool(args.get("start_date") and args.get("end_date"))
     if historical:
@@ -459,13 +508,11 @@ def get_simulation_weather(args: dict[str, Any]) -> dict[str, Any]:
         result["hourly"] = hourly
     else:
         rows = len(hourly.get("time") or [])
-        # Beyond ~2 months even per-day rows are token-heavy: go monthly,
-        # so a full-year summary stays a dozen rows, not 365.
-        key, label = (7, "monthly_summary") if rows > 62 * 24 else (10, "daily_summary")
+        label = _LABELS[key]
         result["detail"] = "summary"
         result["hourly_rows"] = rows
         result[label] = _aggregate(hourly, key)
-        result["note"] += (f" Summary mode: per-{'month' if key == 7 else 'day'} "
+        result["note"] += (f" Summary mode: per-{_PERIODS[key]} "
                            "min/max/mean; pass detail='full' for the "
                            "hourly series, or use export_epw_weather to write "
                            "an EPW file directly.")
@@ -672,26 +719,26 @@ def download_tmy_epw(args: dict[str, Any]) -> dict[str, Any]:
 
 def get_climate_projection(args: dict[str, Any]) -> dict[str, Any]:
     validate(args, SCHEMAS["get_climate_projection"])
+    key = _summary_key(args)
     lat, lon, name = _loc(args)
     models = args.get("models", "EC_Earth3P_HR")
-    data = client.climate(
-        lat, lon, args["start_date"], args["end_date"], models,
+    data = _fixed_daily(
+        client.climate, lat, lon, args["start_date"], args["end_date"], models=models,
         daily="temperature_2m_max,temperature_2m_min,temperature_2m_mean,precipitation_sum,wind_speed_10m_mean,shortwave_radiation_sum",
-        timezone="auto",
     )
     if _detail(args) == "full":
-        keys = ("latitude", "longitude", "timezone", "daily_units", "daily")
+        keys = ("latitude", "longitude", "timezone", "time_basis", "utc_offset_seconds", "daily_units", "daily")
         return _with_place({"models": models, **{k: data[k] for k in keys if k in data}}, name)
     daily = data.get("daily") or {}
-    base = {k: data.get(k) for k in ("latitude", "longitude", "timezone", "daily_units")}
+    base = {k: data.get(k) for k in ("latitude", "longitude", "timezone", "time_basis", "utc_offset_seconds", "daily_units")}
     base["models"] = models
-    if len(daily.get("time") or []) <= 62:
+    if key == 10:
         return _with_place({"detail": "summary", **base, "daily": daily}, name)
     return _with_place({
         "detail": "summary", **base,
         "daily_rows": len(daily.get("time") or []),
-        "monthly_summary": _aggregate(daily, 7),
-        "note": "Per-month min/max/mean of the daily series; pass detail='full' for raw daily rows.",
+        _LABELS[key]: _aggregate(daily, key),
+        "note": f"Per-{_PERIODS[key]} min/max/mean of the daily series; pass detail='full' for raw daily rows.",
     }, name)
 
 
@@ -731,7 +778,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_historical_weather",
-        "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly. Compact summary by default (per-day aggregates for hourly, per-month for long daily ranges); detail='full' returns raw rows.",
+        "description": "Historical weather (ERA5 reanalysis, from 1940) for a date range, daily or hourly. Compact summary by default (per-day aggregates for hourly, monthly for longer ranges, annual beyond 60 months); detail='full' returns raw rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_date": {"type": "string", "format": "date", "description": "Start date YYYY-MM-DD."},
@@ -746,7 +793,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Hourly weather in building-energy-simulation variables (dry-bulb temperature, relative humidity, "
                        "dew point, wind speed/direction, surface pressure, global/direct/diffuse solar radiation, "
                        "precipitation, cloud cover) plus heating/cooling degree-days. Use for EnergyPlus/OpenStudio "
-                       "workflows, HVAC sizing, and load estimation. Compact per-day summary plus degree-days by "
+                       "workflows, HVAC sizing, and load estimation. Daily, monthly or annual summary plus degree-days by "
                        "default; detail='full' returns the hourly series. Give start_date/end_date for historical "
                        "(ERA5) data, or days for a forecast.",
         "inputSchema": {"type": "object", "properties": {
@@ -798,7 +845,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_climate_projection",
-        "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis. Per-month summary for long ranges by default; detail='full' returns raw daily rows.",
+        "description": "Downscaled CMIP6 climate-model daily data (1950-2050) for future-climate energy analysis. Monthly summaries for longer ranges, annual beyond 60 months; detail='full' returns raw daily rows.",
         "inputSchema": {"type": "object", "properties": {
             **LOCATION_PROPS,
             "start_date": {"type": "string", "format": "date", "description": "Start date YYYY-MM-DD."},

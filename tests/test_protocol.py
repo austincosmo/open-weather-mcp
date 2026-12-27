@@ -116,6 +116,7 @@ def test_progress_ping_and_cancel_before_publish(monkeypatch, tmp_path):
         assert session.handle(request("tools/call", {"name": "fast"}, 99)) is None
     finally:
         release.set()
+        session.worker.submit(lambda: None).result(timeout=5)
         session.close()
     assert not target.exists()
     progress, reply = messages
@@ -148,6 +149,7 @@ def test_bounded_queue_and_cancelled_queued_call(monkeypatch):
                         "params": {"requestId": 11}})
     finally:
         release.set()
+        session.worker.submit(lambda: None).result(timeout=5)
         session.close()
     assert invoked == [{}]
     assert [reply["id"] for reply in messages] == [10]
@@ -229,3 +231,63 @@ def test_mcp_schema_only_requires_tmy_path():
     listing = {t["name"]: t["inputSchema"] for t in tools.public_tool_list()}
     assert "output_path" in listing["export_tmy_epw_weather"]["required"]
     assert "output_path" not in tools.SCHEMAS["export_tmy_epw_weather"].get("required", ())
+
+
+def test_close_cancels_running_and_queued(monkeypatch):
+    messages = []
+    session = ready(messages.append)
+    started = Event()
+    calls = []
+
+    def slow(args):
+        calls.append(args)
+        started.set()
+        operation.cancelled.get().wait(3)
+        operation.checkpoint()
+        return {}
+
+    monkeypatch.setitem(server.HANDLERS, "slow", slow)
+    session.handle(request("tools/call", {"name": "slow"}, 10))
+    assert started.wait(3)
+    session.handle(request("tools/call", {"name": "slow"}, 11))
+    events = list(session.pending.values())
+    session.close()
+    assert all(event.is_set() for event in events)
+    assert calls == [{}] and not messages and not session.pending
+
+
+def test_broken_progress_pipe_cancels_work(monkeypatch):
+    def broken(message):
+        raise BrokenPipeError
+
+    session = ready(broken)
+    completed = []
+
+    def handler(args):
+        operation.report(1, 2)
+        completed.append(True)
+
+    monkeypatch.setitem(server.HANDLERS, "test", handler)
+    session.handle(request("tools/call", {"name": "test", "_meta": {"progressToken": 1}}))
+    session.worker.submit(lambda: None).result(timeout=3)
+    session.close()
+    assert not completed
+
+
+def test_internal_diagnostics(monkeypatch, capsys):
+    def fail(args):
+        raise RuntimeError("diagnostic only")
+
+    monkeypatch.delenv("OPEN_WEATHER_MCP_DEBUG", raising=False)
+    monkeypatch.setitem(server.HANDLERS, "test", fail)
+    call = request("tools/call", {"name": "test"})
+    response = ready().handle(call)
+    assert response["error"]["code"] == -32603 and "diagnostic only" not in str(response)
+    captured = capsys.readouterr()
+    assert not captured.out and "Traceback" in captured.err and "RuntimeError: diagnostic only" in captured.err
+    assert "Calling tool" not in captured.err
+    monkeypatch.setenv("OPEN_WEATHER_MCP_DEBUG", "1")
+    monkeypatch.setitem(server.HANDLERS, "test", lambda args: {})
+    ready().handle(call)
+    captured = capsys.readouterr()
+    assert not captured.out and "Calling tool test" in captured.err

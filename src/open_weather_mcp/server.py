@@ -2,19 +2,20 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import traceback
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from threading import Event, Lock
 from typing import Any, Callable
 
 from . import __version__, operation
 from .client import OpenMeteoError
-from .tools import HANDLERS, check_inline_export, public_tool_list
+from .tools import HANDLERS, MAX_RESULT_BYTES, check_inline_export, public_tool_list
 
 PROTOCOL_VERSION = "2025-11-25"
 SUPPORTED = (PROTOCOL_VERSION, "2025-06-18", "2024-11-05")
 MAX_PENDING = 8
-MAX_RESULT_BYTES = 256 * 1024
 MAX_FRAME_BYTES = 1024 * 1024
 Message = dict[str, Any]
 
@@ -41,9 +42,16 @@ def _result_text(data: Any) -> str:
     return buf.decode("utf-8")
 
 
+def _diagnose(context: str) -> None:
+    print(context, file=sys.stderr)
+    traceback.print_exc(file=sys.stderr)
+
+
 def _call(req_id: Any, name: str, args: Message) -> Message:
     operation.checkpoint()
     try:
+        if os.getenv("OPEN_WEATHER_MCP_DEBUG") == "1":
+            print(f"Calling tool {name}", file=sys.stderr)
         check_inline_export(name, args)
         data = HANDLERS[name](args)
         text = _result_text(data)
@@ -55,6 +63,7 @@ def _call(req_id: Any, name: str, args: Message) -> Message:
     except OSError:
         text, failed = "Error: Could not publish the EPW. Check the export directory and filename.", True
     except Exception:
+        _diagnose(f"Internal tool error in {name}")
         return _error(req_id, -32603, "Internal tool error")
     if failed and len(text.encode("utf-8", errors="replace")) > MAX_RESULT_BYTES:
         text = "Error: Tool error exceeds 256 KiB. Check arguments and retry."
@@ -72,18 +81,32 @@ class Session:
         self.lock = Lock()
         self.worker = ThreadPoolExecutor(max_workers=1) if send else None
 
+    def _cancel_pending(self) -> None:
+        with self.lock:
+            for event in self.pending.values():
+                event.set()
+
     def close(self) -> None:
+        self._cancel_pending()
         if self.worker:
-            self.worker.shutdown(wait=True)
+            self.worker.shutdown(wait=True, cancel_futures=True)
+            with self.lock:
+                self.pending.clear()
+
+    def _send(self, message: Message) -> None:
+        assert self.send is not None
+        try:
+            self.send(message)
+        except BrokenPipeError:
+            self._cancel_pending()
+            raise CancelledError from None
 
     def _run(self, req_id: str | int, name: str, args: Message, event: Event,
              token: str | int | None) -> None:
-        send = self.send
-        assert send is not None
 
         def notify(done: int, total: int) -> None:
             if not event.is_set():
-                send({"jsonrpc": "2.0", "method": "notifications/progress",
+                self._send({"jsonrpc": "2.0", "method": "notifications/progress",
                            "params": {"progressToken": token, "progress": done, "total": total}})
 
         cancel_ctx = operation.cancelled.set(event)
@@ -91,7 +114,7 @@ class Session:
         try:
             response = _call(req_id, name, args)
             if not event.is_set():
-                send(response)
+                self._send(response)
         except CancelledError:
             pass
         finally:
@@ -188,17 +211,28 @@ def _invalid_constant(value: str):
 
 def main() -> None:
     output_lock = Lock()
+    disconnected = Event()
 
     def send(response: Message) -> None:
         line = json.dumps(response, allow_nan=False) + "\n"
         with output_lock:
-            sys.stdout.buffer.write(line.encode("utf-8"))
-            sys.stdout.buffer.flush()
+            if disconnected.is_set():
+                raise BrokenPipeError
+            try:
+                sys.stdout.buffer.write(line.encode("utf-8"))
+                sys.stdout.buffer.flush()
+            except BrokenPipeError:
+                disconnected.set()
+                # Prevent a second failed flush during interpreter shutdown.
+                sys.stdout = None
+                raise
 
     session = Session(send)
     try:
         stream = sys.stdin.buffer
-        while line := stream.readline(MAX_FRAME_BYTES + 1):
+        while not disconnected.is_set() and (line := stream.readline(MAX_FRAME_BYTES + 1)):
+            if disconnected.is_set():
+                break
             if len(line) > MAX_FRAME_BYTES:
                 # Drain this frame without parsing its tail as another request.
                 while line and not line.endswith(b"\n"):
@@ -213,9 +247,12 @@ def main() -> None:
             try:
                 response = session.handle(message)
             except Exception:
+                _diagnose("Internal request error")
                 response = _error(None, -32603, "Internal error")
             if response is not None:
                 send(response)
+    except BrokenPipeError:
+        pass
     finally:
         session.close()
 

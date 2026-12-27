@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def offset_policy(tz_name: str, year: int) -> str:
+    if tz_name in {"Europe/Dublin", "Eire"}:
+        return "minimum_monthly_offset"
     if tz_name in {"Africa/Casablanca", "Africa/El_Aaiun"} and year >= 2018:
         return "morocco_annual_2026c"
     return "iana_monthly_standard_mode"
@@ -40,6 +42,10 @@ def standard_offset_hours(tz_name: str | None, year: int) -> float:
     # 1984–85 +01 period, distinct.
     if offset_policy(tz_name, year) == "morocco_annual_2026c":
         return 1.0 if 2019 <= year <= 2026 else 0.0
+    if offset_policy(tz_name, year) == "minimum_monthly_offset":
+        # Irish winter may be encoded as negative DST.
+        return min(datetime(year, month, 15, 12, tzinfo=zone).utcoffset()
+                   for month in range(1, 13)).total_seconds() / 3600
     offsets = Counter()
     for month in range(1, 13):
         local = datetime(year, month, 15, 12, tzinfo=zone)

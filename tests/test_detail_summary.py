@@ -96,3 +96,63 @@ def test_simulation_long_range_summarizes_by_month(monkeypatch):
 def test_invalid_detail_is_rejected():
     with pytest.raises(ValueError, match="detail must be"):
         tools.get_forecast({**COORDS, "detail": "everything"})
+
+
+@pytest.mark.parametrize("handler,endpoint", [
+    (tools.get_historical_weather, "archive"), (tools.get_climate_projection, "climate"),
+])
+def test_daily_season_independent(monkeypatch, handler, endpoint):
+    def fetch(lat, lon, start, end, timezone, **params):
+        offset = seasonal if timezone == "auto" else {"Etc/GMT+8": -8}[timezone]
+        return {"timezone": "America/Los_Angeles", "utc_offset_seconds": offset * 3600,
+                "daily": {"time": [start], "temperature_2m_mean": [20 + offset]}}
+
+    monkeypatch.setattr(tools.client, endpoint, fetch)
+    args = {**COORDS, "start_date": "2024-01-01", "end_date": "2024-01-01"}
+    seasonal = -7
+    summer = handler(args)
+    seasonal = -8
+    assert summer == handler(args)
+    assert summer["daily"]["temperature_2m_mean"] == [12]
+
+
+def test_century_summary_and_model_precipitation(monkeypatch):
+    times = [f"{year}-01-0{day}" for year in range(1950, 2051) for day in (1, 2)]
+    daily = {"time": times, "precipitation_sum_A": [1, 2] * 101,
+             "precipitation_sum_B": [3, 4] * 101}
+    monkeypatch.setattr(tools.client, "climate", lambda *a, **kw: {"timezone": "UTC", "daily": daily})
+    result = tools.get_climate_projection({**COORDS, "start_date": "1950-01-01",
+                                          "end_date": "2050-12-31", "models": "A,B"})
+    rows = result["annual_summary"]
+    assert len(rows) == 101 and rows[-1]["period"] == "2050"
+    assert rows[0]["precipitation_sum_A"]["sum"] == 3
+    assert rows[0]["precipitation_sum_B"]["sum"] == 7
+    assert len(json.dumps(result).encode()) < tools.MAX_RESULT_BYTES
+
+
+def test_summary_budget_before_location_lookup(monkeypatch):
+    monkeypatch.setattr(tools, "_loc", lambda args: pytest.fail("unexpected lookup"))
+    with pytest.raises(ValueError, match="256 KiB"):
+        tools.get_climate_projection({**COORDS, "start_date": "1950-01-01",
+                                      "end_date": "2050-12-31", "models": "A,B,C,D,E"})
+
+
+def test_summary_boundaries():
+    args = {"start_date": "2015-01-01", "end_date": "2019-12-31"}
+    assert tools._summary_key(args) == 7
+    assert tools._summary_key({**args, "end_date": "2020-01-01"}, hourly=True) == 4
+    assert tools._summary_key({"past_days": 92}, hourly=True) == 7
+
+
+def test_fractional_daily_offset(monkeypatch):
+    def fetch(*args, timezone, **params):
+        if timezone == "auto":
+            return {"timezone": "Australia/Adelaide"}
+        assert timezone == "Australia/Darwin"
+        return {"utc_offset_seconds": 34200}
+
+    monkeypatch.setattr(tools.client, "archive", fetch)
+    result = tools.get_historical_weather({**COORDS, "start_date": "2024-01-01",
+                                           "end_date": "2024-01-01"})
+    assert result["utc_offset_seconds"] == 34200
+    assert result["timezone"] == "Australia/Adelaide"

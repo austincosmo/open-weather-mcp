@@ -47,3 +47,18 @@ def test_export_records_policy(monkeypatch):
     assert result["utc_offset_seconds"] == 3600 and result["offset_year"] == 2025
     assert result["timezone"] == "Africa/Casablanca"
     assert result["offset_policy"] in result["header"][5]
+
+
+@pytest.mark.parametrize("base", [0, 1])
+def test_dublin_winter_offset(monkeypatch, base):
+    assert timezones.standard_offset_hours("Europe/Dublin", 2025) == 0
+
+    class Dublin(tzinfo):
+        def utcoffset(self, dt):
+            return timedelta(hours=int(4 <= dt.month <= 10))
+
+        def dst(self, dt):
+            return self.utcoffset(dt) - timedelta(hours=base)
+
+    monkeypatch.setattr(timezones, "ZoneInfo", lambda name: Dublin())
+    assert timezones.standard_offset_hours("Europe/Dublin", 2025) == 0

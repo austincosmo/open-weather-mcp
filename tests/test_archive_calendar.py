@@ -105,7 +105,7 @@ def test_named_export_carries_credits(monkeypatch):
 
 @pytest.mark.parametrize("detail", ["summary", "full"])
 def test_climate_credit(monkeypatch, detail):
-    monkeypatch.setattr(client, "climate", lambda *a, **kw: {})
+    monkeypatch.setattr(client, "climate", lambda *a, **kw: {"timezone": "UTC"})
     result = tools.get_climate_projection({
         "latitude": 0, "longitude": 0, "start_date": "2040-01-01", "end_date": "2040-02-01",
         "detail": detail, "models": "MPI_ESM1_2_XR",

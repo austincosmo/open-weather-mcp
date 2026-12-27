@@ -25,7 +25,7 @@ solar analysis, or just "do I need a jacket".
   `"Shanghai"`) or exact coordinates for a simulation site.
 - **Token-efficient by default**: `get_forecast`, `get_historical_weather`,
   `get_simulation_weather` and `get_climate_projection` return compact
-  aggregates (`detail: "summary"` — per-day, or per-month for long ranges)
+  aggregates (`detail: "summary"` — daily, monthly, or annual beyond 60 calendar months)
   instead of raw hourly arrays; pass `detail: "full"` for the raw series.
 
 ## Tools
@@ -106,6 +106,13 @@ for each month is reported in the result and recorded in the file
 header. It is ERA5 grid-cell data, not a station TMY, so prefer a
 prescribed compliance weather file where your jurisdiction has one.
 
+## Daily history and climate projections
+
+A one-day lookup identifies the site’s IANA zone. The server requests daily
+values at the start year’s fixed standard offset and reports that offset in
+`utc_offset_seconds`. If no fixed zone is available for a fractional offset
+or the provider reports a different offset, the request returns an error.
+
 ## Hourly simulation and archive timestamps
 
 Hourly history and both simulation modes use ISO 8601 hour starts in local
@@ -116,6 +123,8 @@ For example, with Vancouver's 2027 rules (UTC−7), even older source months
 use UTC−7. Actual-year exports use the start year. The response and EPW
 comments identify the time zone, offset, policy and year.
 
+- `minimum_monthly_offset` uses Dublin’s lowest monthly UTC offset so both
+  Irish DST conventions give the same result.
 - `iana_monthly_standard_mode` takes the most common standard offset across
   twelve monthly samples, preserving historical IANA rules.
 - `morocco_annual_2026c` applies to Africa/Casablanca and Africa/El_Aaiun
@@ -393,3 +402,9 @@ changes units and timestamps, and TMY files combine selected months.
   [Open-Meteo](https://open-meteo.com/en/docs/climate-api) for projections.
   Use the returned `models` field to identify and cite the models used.
 
+
+
+### Server diagnostics
+
+Unexpected failures write tracebacks to stderr. Set `OPEN_WEATHER_MCP_DEBUG=1`
+to also log each tool name to stderr. Stdout carries only JSON-RPC messages.
