@@ -195,9 +195,11 @@ Use `detail: "summary"`, request fewer days or save EPW to a file.
 
 ## Install
 
-Install with `python -m pip install epw-weather-mcp` and configure your stdio
-client to run `open-weather-mcp`. Starting with 0.2.1, `epw-weather-mcp` runs
-the same server. Once 0.2.1 is on PyPI, run it with `uvx epw-weather-mcp@0.2.1`.
+The quickest route needs no install: with [uv](https://docs.astral.sh/uv/)
+available, point your stdio client at `uvx epw-weather-mcp` (pin a release
+with `uvx epw-weather-mcp@0.2.1`). Or install with
+`python -m pip install epw-weather-mcp` and run `open-weather-mcp`;
+starting with 0.2.1, `epw-weather-mcp` runs the same server.
 
 For 0.2.0, specify the executable explicitly:
 
@@ -221,19 +223,64 @@ PYTHONPATH=src python3 -m open_weather_mcp
 
 ## Use with an MCP client
 
-Claude Code:
+All examples below use `uvx`, so nothing needs installing first. If you
+installed with pip instead, replace `"command": "uvx", "args":
+["epw-weather-mcp"]` with `"command": "open-weather-mcp"` and drop `args`.
+No API key is required. To choose where EPW files are written, add
+`"env": {"OPEN_WEATHER_MCP_EXPORT_DIR": "/absolute/path/to/weather"}` to
+the server entry (default `~/weather`; see EPW export settings above).
+
+### Claude Code
 
 ```bash
-claude mcp add open-weather -- open-weather-mcp
+claude mcp add open-weather -- uvx epw-weather-mcp
 ```
 
-Claude Desktop / Cursor / other stdio clients:
+Add `--scope user` to make it available in every project instead of only
+the current one. Check it with `claude mcp list`, or `/mcp` in a session.
+
+### Claude Desktop
+
+Settings → Developer → Edit Config opens `claude_desktop_config.json`
+(`~/Library/Application Support/Claude/` on macOS,
+`%APPDATA%\Claude\` on Windows). Add the server, then restart the app:
 
 ```json
 {
   "mcpServers": {
     "open-weather": {
-      "command": "open-weather-mcp"
+      "command": "uvx",
+      "args": ["epw-weather-mcp"]
+    }
+  }
+}
+```
+
+### Cursor
+
+Put the same `mcpServers` block in `~/.cursor/mcp.json` (every project)
+or `.cursor/mcp.json` in a project folder (that project only; the project
+entry wins if both define the same name). Then check the server is enabled
+under Customize → MCPs.
+
+### VS Code
+
+VS Code reads two formats with different top-level keys — copying a block
+between them without renaming the key is the classic mistake:
+
+- `.mcp.json` at the workspace root (share with a team) or
+  `~/.copilot/mcp-config.json` (personal): top-level `mcpServers`, same
+  block as Claude Desktop above.
+- `.vscode/mcp.json` in the workspace (older editor format): top-level
+  `servers`, and each entry needs an explicit `"type": "stdio"`:
+
+```json
+{
+  "servers": {
+    "open-weather": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["epw-weather-mcp"]
     }
   }
 }
@@ -325,3 +372,4 @@ changes units and timestamps, and TMY files combine selected months.
 - Credit [CMIP6](https://pcmdi.llnl.gov/CMIP6/TermsOfUse) and
   [Open-Meteo](https://open-meteo.com/en/docs/climate-api) for projections.
   Use the returned `models` field to identify and cite the models used.
+

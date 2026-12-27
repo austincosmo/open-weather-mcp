@@ -143,9 +143,11 @@ MCP 工具结果文本按 UTF-8 计量，上限为 256 KiB，包含文本内的 
 
 ## 安装
 
-运行 `python -m pip install epw-weather-mcp` 安装，然后在 stdio 客户端中运行
-`open-weather-mcp`。从 0.2.1 起，`epw-weather-mcp` 也会启动同一个服务。
-0.2.1 发布到 PyPI 后，可运行 `uvx epw-weather-mcp@0.2.1`。
+最快的方式无需安装：装有 [uv](https://docs.astral.sh/uv/) 时，让 stdio
+客户端直接运行 `uvx epw-weather-mcp`（固定版本用
+`uvx epw-weather-mcp@0.2.1`）。也可以运行
+`python -m pip install epw-weather-mcp` 安装，然后运行 `open-weather-mcp`；
+从 0.2.1 起，`epw-weather-mcp` 也会启动同一个服务。
 
 使用 0.2.0 时请显式指定命令名。
 
@@ -169,19 +171,61 @@ PYTHONPATH=src python3 -m open_weather_mcp
 
 ## 在 MCP 客户端中使用
 
-Claude Code：
+下面的例子都用 `uvx`，无需先安装。如果改用 pip 安装，把
+`"command": "uvx", "args": ["epw-weather-mcp"]` 换成
+`"command": "open-weather-mcp"` 并删掉 `args`。无需任何 API 密钥。
+要指定 EPW 文件的写入目录，在服务器条目里加
+`"env": {"OPEN_WEATHER_MCP_EXPORT_DIR": "/绝对路径/weather"}`
+（默认 `~/weather`，见上文 EPW 导出设置）。
+
+### Claude Code
 
 ```bash
-claude mcp add open-weather -- open-weather-mcp
+claude mcp add open-weather -- uvx epw-weather-mcp
 ```
 
-Claude Desktop / Cursor / 其他 stdio 客户端：
+加 `--scope user` 可在所有项目中使用，否则只对当前项目生效。
+用 `claude mcp list` 或会话里的 `/mcp` 检查是否已连接。
+
+### Claude Desktop
+
+设置 → 开发者 → 编辑配置会打开 `claude_desktop_config.json`
+（macOS 在 `~/Library/Application Support/Claude/`，Windows 在
+`%APPDATA%\Claude\`）。加入服务器后重启应用：
 
 ```json
 {
   "mcpServers": {
     "open-weather": {
-      "command": "open-weather-mcp"
+      "command": "uvx",
+      "args": ["epw-weather-mcp"]
+    }
+  }
+}
+```
+
+### Cursor
+
+把同样的 `mcpServers` 配置块放进 `~/.cursor/mcp.json`（所有项目）
+或项目文件夹里的 `.cursor/mcp.json`（仅该项目；两处同名时项目内优先）。
+然后在 Customize → MCPs 里确认服务器已启用。
+
+### VS Code
+
+VS Code 有两种格式，顶层键不同——把配置块复制过去却不改键名是最常见的错误：
+
+- 工作区根目录的 `.mcp.json`（团队共享）或 `~/.copilot/mcp-config.json`
+  （个人）：顶层键 `mcpServers`，配置块与上面的 Claude Desktop 相同。
+- 工作区里的 `.vscode/mcp.json`（较旧的编辑器格式）：顶层键 `servers`，
+  且每个条目要显式写 `"type": "stdio"`：
+
+```json
+{
+  "servers": {
+    "open-weather": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["epw-weather-mcp"]
     }
   }
 }
@@ -261,3 +305,4 @@ python3 -m pytest tests/
 - 使用气候预估数据时，请注明 [CMIP6](https://pcmdi.llnl.gov/CMIP6/TermsOfUse)
   和 [Open-Meteo](https://open-meteo.com/en/docs/climate-api)，并根据返回的
   `models` 字段引用所用模型。
+
