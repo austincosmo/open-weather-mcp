@@ -4,7 +4,7 @@ import pytest
 
 WORKFLOW = (
     Path(__file__).resolve().parents[1] / ".github/workflows/publish.yml"
-).read_text()
+).read_text().replace("\r\n", "\n")
 
 
 def test_publish_requires_build_and_limits_oidc_to_publish_job():
