@@ -1,6 +1,32 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.2 (unreleased)
+
+- Daily history and climate projections now use the site's fixed local
+  standard offset instead of the provider's seasonal `timezone=auto`
+  offset, and report `time_basis` and `utc_offset_seconds`. A request
+  fails if no fixed zone matches the offset or the provider applies a
+  different one, rather than silently returning season-dependent days.
+- Dublin (`Europe/Dublin`, `Eire`) uses the `minimum_monthly_offset`
+  policy, so both Irish DST conventions give the same standard offset.
+- Summary detail is budgeted before any location lookup: daily rows up
+  to 62 days, monthly rows beyond that, and annual rows beyond 60
+  calendar months. A summary estimated to exceed the 256 KiB result
+  limit now fails before fetching, with guidance to request fewer
+  models or a shorter range. Per-model `precipitation_sum_*` columns
+  include period sums.
+- Closing the session or a broken stdout pipe cancels running and
+  queued tool calls instead of leaving them to finish. Unexpected
+  failures write a traceback to stderr; `OPEN_WEATHER_MCP_DEBUG=1`
+  also logs each tool name to stderr. Stdout carries only JSON-RPC.
+- Known gap: the publish workflow does not yet run the test suite
+  before building. That gate is prepared and guarded by an expected-
+  failure test until a workflow-capable writer lands it. The PVGIS
+  live-download path remains unverified while PVGIS is in maintenance
+  (recheck after 2027-01-04); OneBuilding and the labelled ERA5
+  fallback are unaffected.
+
+## 0.2.1 (2026-12-25)
 
 - Add `epw-weather-mcp` as a second command for the same stdio server so
   clients can launch the PyPI package by name. Keep `open-weather-mcp`.
