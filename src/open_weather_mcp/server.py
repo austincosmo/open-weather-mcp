@@ -221,11 +221,17 @@ def main() -> None:
             try:
                 sys.stdout.buffer.write(line.encode("utf-8"))
                 sys.stdout.buffer.flush()
-            except BrokenPipeError:
+            except OSError:
+                # Windows raises OSError (not BrokenPipeError) for a closed
+                # pipe, and a failed flush at shutdown exits 120. Point fd 1
+                # at devnull so interpreter shutdown flushes harmlessly.
                 disconnected.set()
-                # Prevent a second failed flush during interpreter shutdown.
-                sys.stdout = None
-                raise
+                try:
+                    devnull = os.open(os.devnull, os.O_WRONLY)
+                    os.dup2(devnull, sys.stdout.fileno())
+                except OSError:
+                    pass
+                raise BrokenPipeError from None
 
     session = Session(send)
     try:
