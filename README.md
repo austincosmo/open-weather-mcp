@@ -344,6 +344,11 @@ such as resets, or HTTP 502/503/504. HTTP 429 returns rate-limit guidance
 without an automatic retry. Error messages include a bounded Open-Meteo
 reason when available. File publication is never retried automatically.
 
+### Server diagnostics
+
+Unexpected failures write tracebacks to stderr. Set `OPEN_WEATHER_MCP_DEBUG=1`
+to also log each tool name to stderr. Stdout carries only JSON-RPC messages.
+
 ## Examples
 
 - [`examples/epw-quickstart.md`](https://github.com/kirkzheng01/open-weather-mcp/blob/main/examples/epw-quickstart.md) — generate an
@@ -401,10 +406,3 @@ changes units and timestamps, and TMY files combine selected months.
 - Credit [CMIP6](https://pcmdi.llnl.gov/CMIP6/TermsOfUse) and
   [Open-Meteo](https://open-meteo.com/en/docs/climate-api) for projections.
   Use the returned `models` field to identify and cite the models used.
-
-
-
-### Server diagnostics
-
-Unexpected failures write tracebacks to stderr. Set `OPEN_WEATHER_MCP_DEBUG=1`
-to also log each tool name to stderr. Stdout carries only JSON-RPC messages.
